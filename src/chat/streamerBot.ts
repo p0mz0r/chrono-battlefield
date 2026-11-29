@@ -18,6 +18,7 @@ export const SETTLE_ACTION = 'Rhino Race settle';
 /** Where unsettled redemptions survive a page reload. */
 const PENDING_KEY = 'rhino-streamerbot-redemptions';
 /** The game's rewards the operator made in Streamer.bot, as far as the game knows: said so, or one was redeemed. */
+// ponytail: never forgets one, so a reward deleted in Streamer.bot later isn't asked for again; ask Streamer.bot for the channel's rewards if that bites.
 const MADE_KEY = 'rhino-streamerbot-rewards';
 /** Seconds before the first reconnect, doubling to the longest. */
 export const RETRY = { first: 1, longest: 30 };

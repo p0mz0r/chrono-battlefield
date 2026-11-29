@@ -1201,10 +1201,10 @@ describe('Magnetron', () => {
     const { cell } = r.tank!;
     expect(ARENA.blocked[cell.y * ARENA.width + cell.x]).toBe(false);
     expect(race.racers.filter((o) => o !== r && o.tank!.cell.x === cell.x && o.tank!.cell.y === cell.y)).toEqual([]);
-    // The Magnetron hovers about 3 cells further back along the course than the cell it lands on.
-    const magnet = courseProgress(race.course, turn.magnet!.x, turn.magnet!.y, r.next);
-    expect(r.progress - magnet).toBeGreaterThan(1.5);
-    expect(r.progress - magnet).toBeLessThan(5);
+    // The Magnetron stands about 3 cells further back along the course than the cell it lands on.
+    const stand = courseProgress(race.course, turn.stand!.x, turn.stand!.y, r.next);
+    expect(r.progress - stand).toBeGreaterThan(1.5);
+    expect(r.progress - stand).toBeLessThan(5);
     expect([r.stunUntil, r.immunityUntil], 'no stun').toEqual([0, 0]);
     // It flies for a second, then drives on.
     ticks(race, TICK_HZ);
@@ -1252,12 +1252,19 @@ describe('Magnetron', () => {
     redeem(race);
     tickRace(race);
     const first = race.queue[0]!.picks[0]!;
-    first.finishedAt = race.frame;
+    ticks(race, 1.5 * TICK_HZ - 1);
+    first.finishedAt = race.frame; // 1.5 s into the build-up
     race.timer = race.finishFrames;
     tickRace(race);
-    expect(race.queue[0]!.picks[0]).not.toBe(first);
-    ticks(race, 2 * TICK_HZ);
+    const second = race.queue[0]!.picks[0]!;
+    expect(second).not.toBe(first);
+    ticks(race, TICK_HZ / 2);
     expect(race.settlements).toEqual([{ reference: 'v', outcome: 'fulfilled' }]);
+    // Held only for the rest of the build-up, then its flight: it drives on a second after landing.
+    ticks(race, TICK_HZ);
+    const landed = { x: second.tank!.x, y: second.tank!.y };
+    ticks(race, TICK_HZ / 2);
+    expect([second.tank!.x, second.tank!.y]).not.toEqual([landed.x, landed.y]);
   });
 
   it('refunds a redemption while switched off in race setup, in a trial race or outside a race', () => {

@@ -59,7 +59,7 @@ export const PAID_TITLES: Record<PaidEvent, string> = { kirov: 'Kirov', desolato
  * prompt viewers see (at most 200) and the cost the operator is offered when the game first asks (#226).
  */
 export const REWARDS: Partial<Record<PaidEvent, { title: string; prompt: string; cost: number }>> = {
-  magnetron: { title: 'Magnetron', prompt: 'A Yuri Magnetron grabs a random tank from the front half of the race with its magnetic beam and pulls it about 5 cells back through the air. Waits its turn with the other big events.', cost: 5000 },
+  magnetron: { title: 'Magnetron', prompt: 'A Yuri Magnetron lifts a random tank from the front half of the race with its magnetic beam and pulls it about 5 cells back through the air. Waits its turn with the other big events.', cost: 5000 },
 };
 /** Titles of the rewards paid events had before they became cheers only (#184): their redemptions are refunded. */
 export const RETIRED_REWARDS = ['Kirov', 'Desolator', 'Chronosphere'];
@@ -93,7 +93,7 @@ export const KIROV = { ahead: [5, 10], clear: 3, wait: 20, range: 2.5, bombs: 7,
 export const DESOLATOR = { ahead: 12, radius: 5, centre: 0.25, lasts: 15 } as const;
 /**
  * Magnetron tuning (#226): cells back along the ideal line it pulls its target (about 5 tank lengths), cells further
- * back it hovers behind that landing, seconds the tank flies, and the viewer cooldown after the extension's free one.
+ * back it stands behind that landing, seconds the tank flies, and the viewer cooldown after the extension's free one.
  */
 export const MAGNETRON = { pull: 5, behind: 3, flight: 1, cooldown: 60 } as const;
 
@@ -158,13 +158,13 @@ export interface Turn {
   ship: { x: number; y: number; waitUntil: number; firstDrop: number | undefined; caught: Racer[] } | undefined;
   /** Desolator: the point (cells) its radiation lands on. */
   patch: { x: number; y: number } | undefined;
-  /** Magnetron: the point (cells) it hovers over, behind where its target will land. */
-  magnet: { x: number; y: number } | undefined;
+  /** Magnetron: the point (cells) it stands on, behind where its target will land. */
+  stand: { x: number; y: number } | undefined;
 }
 
 /** A big event in the queue, its turn not come yet. */
 const newTurn = (event: BigEvent, viewerId: string, by: string, extra: Partial<Turn> = {}): Turn =>
-  ({ event, viewerId, by, reference: undefined, cheer: false, retryAt: 0, lands: undefined, picks: [], callers: [], firstAway: undefined, ship: undefined, patch: undefined, magnet: undefined, ...extra });
+  ({ event, viewerId, by, reference: undefined, cheer: false, retryAt: 0, lands: undefined, picks: [], callers: [], firstAway: undefined, ship: undefined, patch: undefined, stand: undefined, ...extra });
 
 /** Radiation on the course: its centre in cells and the race frames it landed and fades on. */
 export interface Radiation {
@@ -542,7 +542,7 @@ function playEvents(race: Race): void {
   const turn = race.queue.splice(due, 1)[0]!;
   race.queue.unshift(turn);
   const nuke = turn.event === 'nuke', kirov = turn.event === 'kirov', desolator = turn.event === 'desolator', magnetron = turn.event === 'magnetron';
-  const aim = turn.event === 'chronosphere' ? swapPicks : magnetron ? magnetPick : leaderTarget;
+  const aim = turn.event === 'chronosphere' ? swapPicks : magnetron ? magnetronPick : leaderTarget;
   if (turn.lands === undefined) {
     if (!aim(race, turn)) return fizzle(race);
     turn.lands = race.frame + BIG_EVENTS[turn.event].buildUp * TICK_HZ;
@@ -677,10 +677,10 @@ const pullShift = (race: Race, r: Racer) => shiftTo(race, r, r.progress - MAGNET
 
 /**
  * Keeps the Magnetron's target while it races, else picks a random unshielded tank from the front half of the tanks still
- * racing (rounded up) that has somewhere to land; it hovers behind that landing and holds the tank in its beam (no stun)
+ * racing (rounded up) that has somewhere to land; it stands behind that landing and holds the tank in its beam (no stun)
  * through the build-up. False with no target, or once the target is shielded.
  */
-function magnetPick(race: Race, turn: Turn): boolean {
+function magnetronPick(race: Race, turn: Turn): boolean {
   const kept = turn.picks[0];
   if (kept && kept.finishedAt === undefined) return kept.shieldUntil <= race.frame;
   const order = ranked(race).filter((r) => r.finishedAt === undefined);
@@ -689,8 +689,10 @@ function magnetPick(race: Race, turn: Turn): boolean {
   turn.picks = r ? [r] : [];
   if (!r) return false;
   const { x, y } = lineAt(race.course, r.progress - MAGNETRON.pull - MAGNETRON.behind);
-  turn.magnet = { x, y };
-  r.tank!.stunnedUntil = Math.max(r.tank!.stunnedUntil, race.field.frame + BIG_EVENTS.magnetron.buildUp * TICK_HZ);
+  turn.stand = { x, y };
+  // Until it lets go: a target picked again in the build-up is held only for what is left of it.
+  const left = (turn.lands ?? race.frame + BIG_EVENTS.magnetron.buildUp * TICK_HZ) - race.frame;
+  r.tank!.stunnedUntil = Math.max(r.tank!.stunnedUntil, race.field.frame + left);
   return true;
 }
 

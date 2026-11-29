@@ -228,7 +228,7 @@ async function main() {
   // ponytail: drawn above every object, not depth-sorted; #45 does proper sorting.
   const missiles = new Graphics(), fx = new Container();
   world.addChild(missiles, fx);
-  const [v3Tex, missileTex, teslaBody, teslaTurret, magnetBody, magnetTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret), frameTextures(magnetron.body), frameTextures(magnetron.turret)]);
+  const [v3Tex, missileTex, teslaBody, teslaTurret, magnetronBody, magnetronTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret), frameTextures(magnetron.body), frameTextures(magnetron.turret)]);
   const [warpOutTex, warpInTex, fireTex, nukeTex, mushroomTex] = await Promise.all([animTextures(warpOut), animTextures(warpIn), animTextures(fire), animTextures(nuke), animTextures(mushroom)]);
   const [kirovTex, bombTex, kirovBlastTex, desolatorTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(desolator)]);
   /** The Kirov's heading frame, towards its target until that is under it, so it doesn't spin there. */
@@ -389,6 +389,9 @@ async function main() {
     nukeFlash.scale.set(app.screen.width, app.screen.height);
     if (sinceNuke < 0.5) world.position.set(world.position.x + (Math.random() - 0.5) * 24 * (1 - sinceNuke / 0.5), world.position.y + (Math.random() - 0.5) * 24 * (1 - sinceNuke / 0.5));
     const ordered = standings(race), now = race.frame + a, playing = playingEvent(race);
+    // The Magnetron playing or last landed: the frame its turn came, and the frame it let go (Infinity while it holds).
+    const magnetronTurn = latestEvent(race)?.event === 'magnetron' ? latestEvent(race) : undefined;
+    const beamOn = magnetronTurn && magnetronTurn.lands! - BIG_EVENTS.magnetron.buildUp * TICK_HZ, letGo = magnetronTurn === playing ? Infinity : magnetronTurn?.lands;
     for (const r of race.racers) {
       const tank = r.tank;
       if (!tank) continue;
@@ -404,7 +407,7 @@ async function main() {
         on = r.knock!.path.reduce((b, c) => Math.hypot(c.x + 0.5 - fx, c.y + 0.5 - fy) < Math.hypot(b.x + 0.5 - fx, b.y + 0.5 - fy) ? c : b);
       }
       // A Magnetron's beam lifts its target where it stands through the build-up; let go, it flies back to where it landed (or drove on to since).
-      const beamed = playing?.event === 'magnetron' && playing.picks[0] === r ? Math.min(1, (now - playing.lands! + BIG_EVENTS.magnetron.buildUp * TICK_HZ) / (LIFT.rise * TICK_HZ)) : 0;
+      const beamed = letGo === Infinity && magnetronTurn!.picks[0] === r ? Math.min(1, (now - beamOn!) / (LIFT.rise * TICK_HZ)) : 0;
       const flown = r.pull ? (now - r.pull.at) / (MAGNETRON.flight * TICK_HZ) : 1;
       if (flown < 1) {
         const { from } = r.pull!, eased = 1 - (1 - flown) ** 2;
@@ -539,20 +542,19 @@ async function main() {
       put(desolatorTex[desolatorFrame((now - d.lands) / TICK_HZ, d.facing)]!, p.x, p.y).alpha = d.alpha;
     }
     // The Magnetron rolls in behind its target as its turn comes and beams it up; it holds the beam while the tank flies back, then fades out.
-    const magnet = latestEvent(race)?.event === 'magnetron' ? latestEvent(race) : undefined;
-    if (magnet?.magnet) {
-      const called = magnet.lands! - BIG_EVENTS.magnetron.buildUp * TICK_HZ, letGo = magnet === playing ? Infinity : magnet.lands!, flight = MAGNETRON.flight * TICK_HZ;
-      const alpha = Math.min(1, (now - called) / (0.3 * TICK_HZ), 1 - (now - letGo - flight) / (1.5 * TICK_HZ));
-      const target = magnet.picks[0], held = target && views.get(target)?.view.position;
+    if (magnetronTurn?.stand) {
+      const flight = MAGNETRON.flight * TICK_HZ;
+      const alpha = Math.min(1, (now - beamOn!) / (0.3 * TICK_HZ), 1 - (now - letGo! - flight) / (1.5 * TICK_HZ));
+      const target = magnetronTurn.picks[0], held = target && views.get(target)?.view.position;
       if (alpha > 0) {
-        const { x, y } = magnet.magnet, p = ground(x, y), t = target?.tank;
+        const { x, y } = magnetronTurn.stand, p = ground(x, y), t = target?.tank;
         const f = t ? frameOf(t.x / LEPTONS_PER_CELL - x, t.y / LEPTONS_PER_CELL - y) : 0;
         missiles.ellipse(p.x, p.y + 4, 26, 13).fill({ color: 0x000000, alpha: 0.3 * alpha });
-        put(magnetBody[f]!, p.x, p.y).alpha = alpha;
+        put(magnetronBody[f]!, p.x, p.y).alpha = alpha;
         const ang = facingAngle(f), [px, py, pz] = magnetron.pivot;
         const tp = projectModelPoint(px * Math.cos(ang) - py * Math.sin(ang), px * Math.sin(ang) + py * Math.cos(ang), pz);
-        put(magnetTurret[f]!, p.x + tp.sx, p.y + tp.sy).alpha = alpha;
-        if (held && now < letGo + flight) magneticBeam(p.x + tp.sx, p.y + tp.sy - 10, held.x, held.y - 10, now, alpha);
+        put(magnetronTurret[f]!, p.x + tp.sx, p.y + tp.sy).alpha = alpha;
+        if (held && now < letGo! + flight) magneticBeam(p.x + tp.sx, p.y + tp.sy - 10, held.x, held.y - 10, now, alpha);
       }
     }
     const V3_STEP = 12 / (1.5 * TICK_HZ);
