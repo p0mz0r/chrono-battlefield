@@ -141,11 +141,11 @@ const WAITING = `GET ${HELIX}/channel_points/custom_rewards/redemptions`, DELETE
 const UPDATE = `PATCH ${HELIX}/channel_points/custom_rewards`;
 const LOGGED_IN = { access: 'acc-1', refresh: 'ref-1', userId: '42', login: 'p0mz0r' };
 
-/** Twitch with the streamer logged in and none of the game's rewards made yet. */
+/** Twitch with the streamer logged in and the game's rewards (the Magnetron and a stand-in) made before. */
 function liveTwitch() {
   let made = 0;
   return twitch.on(VALIDATE, () => ({ body: { user_id: '42', login: 'p0mz0r', expires_in: 9000 } }))
-    .on(REWARDS, () => ({ body: { data: [] } }))
+    .on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Magnetron' }, { id: 'rew-2', title: 'Test Desolator' }] } }))
     .on(CREATE, ({ body }) => ({ body: { data: [{ id: `rew-${++made}`, title: JSON.parse(body).title }] } }))
     .on(SUBSCRIBE, () => ({ status: 202, body: { data: [{}] } }))
     .on(SETTLE, () => ({ body: { data: [{}] } }))
@@ -153,9 +153,9 @@ function liveTwitch() {
 }
 
 describe('Twitch direct chat source', () => {
-  // Paid events have no rewards now (#184): two stand-ins for the channel-point rewards to come.
-  beforeAll(() => { Object.assign(GAME_REWARDS, { kirov: { title: 'Test Kirov', prompt: 'A test reward.' }, desolator: { title: 'Test Desolator', prompt: 'Another.' } }); });
-  afterAll(() => { delete GAME_REWARDS.kirov; delete GAME_REWARDS.desolator; });
+  // A second reward beside the Magnetron, so switching one off in race setup can be told apart.
+  beforeAll(() => { GAME_REWARDS.desolator = { title: 'Test Desolator', prompt: 'A stand-in.', cost: 100 }; });
+  afterAll(() => { delete GAME_REWARDS.desolator; });
   let race: Race, source: ReturnType<typeof connectTwitch>;
   const connect = async () => {
     source = connectTwitch(race, { fetch: twitch.fetch, Socket: FakeSocket });
@@ -172,29 +172,34 @@ describe('Twitch direct chat source', () => {
   });
   afterEach(() => source.close());
 
-  it("creates the game's rewards under their fixed titles once, and only the missing ones", async () => {
+  it("finds the rewards it made before by title, and creates a missing one only at the operator's price", async () => {
+    expect(source.missingRewards!()).toEqual([]);
+    expect(JSON.parse(storage.get('rhino-twitch-rewards')!)).toEqual({ magnetron: 'rew-1', desolator: 'rew-2' });
+    // Deleted on Twitch: the game forgets it and says it is missing, but never creates it by itself.
+    twitch.on(REWARDS, () => ({ body: { data: [] } }));
+    source.close();
+    source = connectTwitch(race, { fetch: twitch.fetch, Socket: FakeSocket });
+    expect(source.missingRewards!(), 'unknown until listed').toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(source.missingRewards!()).toEqual(['magnetron', 'desolator']);
+    expect(twitch.sent(CREATE)).toEqual([]);
+    await source.makeReward!('magnetron', 2500);
+    // Made hidden: between races viewers never see it.
     expect(twitch.sent(CREATE).map((c) => [c.url.searchParams.get('broadcaster_id'), JSON.parse(c.body)])).toEqual([
-      ['42', { title: 'Test Kirov', cost: 1000, prompt: 'A test reward.' }],
-      ['42', expect.objectContaining({ title: 'Test Desolator' })],
+      ['42', { title: 'Magnetron', prompt: GAME_REWARDS.magnetron!.prompt, cost: 2500, is_enabled: false }],
     ]);
+    expect(source.missingRewards!()).toEqual(['desolator']);
     expect(twitch.calls.every((c) => !c.url.href.startsWith(HELIX) || (c.headers['Client-Id'] === '5cm8euhmabzd9g4mnkwidz07sftngy' && c.headers.Authorization === 'Bearer acc-1'))).toBe(true);
-    // Reload: the IDs are remembered, so nothing is created again.
-    source.close();
-    await connect();
-    expect(twitch.sent(CREATE)).toHaveLength(2);
-    // Stored IDs lost: the game finds the rewards it made before by title and only creates the one it can't find.
-    storage.delete('rhino-twitch-rewards');
-    twitch.on(REWARDS, ({ url }) => ({ body: { data: url.searchParams.get('only_manageable_rewards') === 'true' ? [{ id: 'rew-1', title: 'Test Kirov' }] : [] } }));
-    source.close();
-    await connect();
-    expect(twitch.sent(CREATE).slice(2).map((c) => JSON.parse(c.body).title)).toEqual(['Test Desolator']);
+    // Twitch refuses one titled like a reward the game didn't make: the popup says why.
+    twitch.on(CREATE, () => ({ status: 400 }));
+    await expect(source.makeReward!('magnetron', 2500)).rejects.toMatchObject({ status: 400 });
   });
 
   it('refunds the waiting redemptions of its retired rewards, then deletes them, before subscribing', async () => {
     const waiting = new Map([['old-1', Array.from({ length: 60 }, (_, i) => `red-${i}`)], ['old-2', []]]);
     // The streamer's own Desolator and Hydrate! aren't the game's: Twitch lists only the game's with only_manageable_rewards.
     twitch.on(REWARDS, ({ url }) => ({ body: { data: url.searchParams.get('only_manageable_rewards') === 'true'
-      ? [{ id: 'old-1', title: 'Kirov' }, { id: 'old-2', title: 'Chronosphere' }, { id: 'rew-1', title: 'Test Kirov' }]
+      ? [{ id: 'old-1', title: 'Kirov' }, { id: 'old-2', title: 'Chronosphere' }, { id: 'rew-1', title: 'Magnetron' }, { id: 'rew-2', title: 'Test Desolator' }]
       : [{ id: 'theirs', title: 'Desolator' }, { id: 'hydrate', title: 'Hydrate!' }] } }))
       .on(WAITING, ({ url }) => ({ body: { data: waiting.get(url.searchParams.get('reward_id')!)!.slice(0, Number(url.searchParams.get('first'))).map((id) => ({ id })) } }))
       .on(SETTLE, ({ url }) => {
@@ -214,7 +219,7 @@ describe('Twitch direct chat source', () => {
     ]);
     expect(calls.filter((c) => `${c.method} ${c.url.origin}${c.url.pathname}` === SETTLE).every((c) => JSON.parse(c.body).status === 'CANCELED')).toBe(true);
     // Once none are left, it does nothing.
-    twitch.on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Test Kirov' }] } }));
+    twitch.on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Magnetron' }] } }));
     source.close();
     const again = twitch.calls.length;
     await connect();
@@ -238,10 +243,10 @@ describe('Twitch direct chat source', () => {
 
   it("settles a redemption of the game's rewards by its status, and ignores the streamer's other rewards", async () => {
     const redeem = (id: string, reward: { id: string; title: string }) => last().notify('channel.channel_points_custom_reward_redemption.add', { id, user_id: '7', user_login: 'vera', user_name: 'Vera', user_input: '', status: 'unfulfilled', reward: { ...reward, cost: 1000, prompt: '' } });
-    redeem('red-1', { id: 'rew-1', title: 'Test Kirov' });
+    redeem('red-1', { id: 'rew-1', title: 'Magnetron' });
     redeem('red-2', { id: 'rew-other', title: 'Hydrate!' });
     // Same title, but not a reward the game made: Twitch wouldn't let it refund this one.
-    redeem('red-3', { id: 'rew-other-2', title: 'Test Kirov' });
+    redeem('red-3', { id: 'rew-other-2', title: 'Magnetron' });
     race.settlements.push({ reference: 'red-1', outcome: 'fulfilled' });
     await vi.advanceTimersByTimeAsync(1000);
     // Outside a race, so refunded straight away; the later "fulfilled" finds it settled already.
@@ -258,10 +263,10 @@ describe('Twitch direct chat source', () => {
     expect(eventChips(race).map((c) => c.label)).toEqual(['DESOLATOR · Vera · next race', 'KIROV · Vera · next race', 'CHRONOSPHERE · Vera · next race', 'CHRONOSPHERE · Anonymous · next race']);
   });
 
-  const redeemKirov = (id = 'red-1') => last().notify('channel.channel_points_custom_reward_redemption.add', { id, user_id: '7', user_name: 'Vera', status: 'unfulfilled', reward: { id: 'rew-1', title: 'Test Kirov' } });
+  const redeemMagnetron = (id = 'red-1') => last().notify('channel.channel_points_custom_reward_redemption.add', { id, user_id: '7', user_name: 'Vera', status: 'unfulfilled', reward: { id: 'rew-1', title: 'Magnetron' } });
 
   it('goes offline on a drop, keeps settlements for later and reconnects with growing waits', async () => {
-    redeemKirov();
+    redeemMagnetron();
     last().drop();
     expect(source.online()).toBe(false);
     const waits: number[] = [];
@@ -303,7 +308,7 @@ describe('Twitch direct chat source', () => {
 
   it('refunds a redemption still unsettled when the page reloads', async () => {
     last().drop();
-    redeemKirov();
+    redeemMagnetron();
     source.close();
     race = newRace();
     await connect();
@@ -326,7 +331,7 @@ describe('Twitch direct chat source', () => {
 
   it('refreshes an expired token and retries, remembering the new pair', async () => {
     expire();
-    redeemKirov();
+    redeemMagnetron();
     await vi.advanceTimersByTimeAsync(1000);
     expect(twitch.sent(SETTLE).map((c) => c.headers.Authorization)).toEqual(['Bearer acc-1', 'Bearer acc-2']);
     expect(new URLSearchParams(twitch.sent(TOKEN)[0]!.body).get('client_id')).toBe('5cm8euhmabzd9g4mnkwidz07sftngy');
@@ -346,8 +351,8 @@ describe('Twitch direct chat source', () => {
   it('tries a settlement again while Twitch is down, but not one it refuses', async () => {
     let down = true;
     twitch.on(SETTLE, ({ url }) => url.searchParams.get('id') === 'red-2' ? { status: 404 } : down ? { status: 503 } : { body: { data: [{}] } });
-    redeemKirov('red-1');
-    redeemKirov('red-2');
+    redeemMagnetron('red-1');
+    redeemMagnetron('red-2');
     await vi.advanceTimersByTimeAsync(300);
     down = false;
     await vi.advanceTimersByTimeAsync(1000);
@@ -366,7 +371,7 @@ describe('Twitch direct chat source', () => {
   it('stays logged in when Twitch fails to refresh the token for its own reasons', async () => {
     expire();
     twitch.on(TOKEN, () => ({ status: 503 }));
-    redeemKirov();
+    redeemMagnetron();
     await vi.advanceTimersByTimeAsync(1000);
     expect([source.online(), storage.has('rhino-twitch-login')]).toEqual([true, true]);
   });
@@ -451,7 +456,7 @@ describe('Twitch direct chat source', () => {
   it('logs out and shows offline when the refresh token is no longer good', async () => {
     expire();
     twitch.on(TOKEN, () => ({ status: 400, body: { message: 'Invalid refresh token' } }));
-    redeemKirov();
+    redeemMagnetron();
     await vi.advanceTimersByTimeAsync(1000);
     expect([source.online(), storage.has('rhino-twitch-login'), last().readyState]).toEqual([false, false, 3]);
     await vi.advanceTimersByTimeAsync(60_000);

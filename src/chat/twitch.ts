@@ -6,8 +6,6 @@ import { HelixError, REWARDS_KEY, TWITCH_CLIENT_ID, twitchSession, type Fetch } 
 const PENDING_KEY = 'rhino-twitch-redemptions';
 const HELIX = 'https://api.twitch.tv/helix';
 export const EVENTSUB_URL = 'wss://eventsub.wss.twitch.tv/ws';
-/** Channel points a reward starts at; the streamer sets the real cost in Twitch's dashboard (ADR 0008). */
-const STARTING_COST = 1000;
 /** Seconds past the keepalive before a silent connection counts as gone, so a late keepalive doesn't drop it. */
 const KEEPALIVE_SLACK = 2;
 /** The part of a WebSocket the source uses, so tests can stand in for EventSub. */
@@ -25,7 +23,8 @@ export const missingRewards = () => (Object.keys(REWARDS) as PaidEvent[]).filter
 
 /**
  * Twitch direct (ADR 0008): chat, redemptions of the game's own rewards and cheers over EventSub, for the logged-in
- * streamer's channel. Creates the rewards it is missing, so it may refund them, and removes its retired ones.
+ * streamer's channel. Finds the rewards it made before and removes its retired ones; one it is missing it creates once
+ * the operator names its price (#226), so it may refund them.
  */
 export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, Socket = WebSocket as new (url: string) => Socket, account = twitchSession({ fetch }) } = {}): ChatSource {
   // Online until the first drop: the first connection is still opening at page load.
@@ -45,9 +44,11 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   };
 
   const rewards = storedRewards();
+  /** Whether the game has listed the channel's rewards since this start: until then it can't say which are missing. */
+  let listed = false;
   /**
-   * Refunds and deletes the game's retired rewards (#184), then finds the rewards it made before by title and creates
-   * the rest. Rewards it didn't make are never listed, so never touched.
+   * Refunds and deletes the game's retired rewards (#184), then finds the rewards it made before by title. Rewards it
+   * didn't make are never listed, so never touched.
    */
   const ensureRewards = async () => {
     const mine: { id: string; title: string }[] = (await api('GET', 'channel_points/custom_rewards', { broadcaster_id, only_manageable_rewards: 'true' })) ?? [];
@@ -59,11 +60,10 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
       }
       await api('DELETE', 'channel_points/custom_rewards', { broadcaster_id, id: reward_id });
     }
-    for (const event of Object.keys(REWARDS) as PaidEvent[]) {
-      const { title, prompt } = REWARDS[event]!;
-      rewards[event] ??= mine.find((reward) => reward.title === title)?.id ?? (await api('POST', 'channel_points/custom_rewards', { broadcaster_id }, { title, prompt, cost: STARTING_COST }).catch(() => undefined))?.[0]?.id;
-    }
+    // A stored ID whose reward is gone (deleted on Twitch) is forgotten, so the game asks to make it again.
+    for (const event of Object.keys(REWARDS) as PaidEvent[]) rewards[event] = mine.find((reward) => reward.id === rewards[event] || reward.title === REWARDS[event]!.title)?.id;
     localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
+    listed = true;
   };
 
   /** Whether Twitch shows each reward, as far as the game knows; missing when unknown or a change failed. */
@@ -185,5 +185,15 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   function stop() { closed = true; globalThis.removeEventListener?.('pagehide', hide); clearTimeout(retry); clearInterval(drain); closeLogin(); socket?.close(); }
 
   connect();
-  return { online: () => up && !opened ? undefined : up, close: () => { hide(); stop(); } }; // logged out, the token can't hide them
+  return {
+    online: () => up && !opened ? undefined : up, close: () => { hide(); stop(); }, // logged out, the token can't hide them
+    missingRewards: () => listed ? (Object.keys(REWARDS) as PaidEvent[]).filter((event) => !rewards[event]) : undefined,
+    async makeReward(event, cost) {
+      const { title, prompt } = REWARDS[event]!;
+      // Made hidden, between races: the phase check shows it while a real race runs (#227).
+      rewards[event] = (await api('POST', 'channel_points/custom_rewards', { broadcaster_id }, { title, prompt, cost, is_enabled: false }))[0].id;
+      shown[event] = false;
+      localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
+    },
+  };
 }

@@ -17,18 +17,23 @@ export interface OperatorChoices {
   enabled: string[];
   /** Hype meter and paid events switched on. */
   chaos: string[];
+  /** Every chaos option when `chaos` was saved: one added since starts switched on (#209). */
+  chaosKnown: string[];
   camera: CameraMode;
 }
 
 export function readChoices(): OperatorChoices {
   let saved: Partial<OperatorChoices> = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<OperatorChoices>; } catch { /* malformed old settings */ }
+  // A save from before `chaosKnown` knew the options there were before the Magnetron.
+  const known = Array.isArray(saved.chaosKnown) ? saved.chaosKnown : ['hype', 'chronosphere', 'kirov', 'desolator'];
   return {
     course: typeof saved.course === 'string' ? saved.course : '',
     joinSeconds: Number.isInteger(saved.joinSeconds) && saved.joinSeconds! > 0 ? saved.joinSeconds! : 90,
     finishSeconds: Number.isInteger(saved.finishSeconds) && saved.finishSeconds! > 0 ? saved.finishSeconds! : 60,
     enabled: Array.isArray(saved.enabled) ? saved.enabled.filter((v): v is string => typeof v === 'string' && VERBS.includes(v as typeof VERBS[number])) : [...VERBS],
-    chaos: Array.isArray(saved.chaos) ? saved.chaos.filter((c): c is string => typeof c === 'string' && CHAOS.includes(c as typeof CHAOS[number])) : [...CHAOS],
+    chaos: Array.isArray(saved.chaos) ? CHAOS.filter((c) => saved.chaos!.includes(c) || !known.includes(c)) : [...CHAOS],
+    chaosKnown: [...CHAOS],
     camera: saved.camera === 'director' ? 'director' : 'overview',
   };
 }

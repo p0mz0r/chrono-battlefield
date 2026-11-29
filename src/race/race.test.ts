@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
-import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, secondsLeft, simulateRace, standings, startNow, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
+import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
@@ -242,9 +242,9 @@ describe('audience interactions', () => {
     say(race, 'a', '!rhino', 'Kane');
     ticks(race, 4 * TICK_HZ);
     expect(race.phase).toBe('racing');
-    expect(commandList(race).slice(-2)).toEqual(['10 bits: Desolator', '50 bits: Chronosphere']);
+    expect(commandList(race).slice(-3)).toEqual(['10 bits: Desolator', '50 bits: Chronosphere', 'Channel points: Magnetron']);
     race.chaos.add('kirov');
-    expect(commandList(race).slice(-3)).toEqual(['10 bits: Desolator', '20 bits: Kirov', '50 bits: Chronosphere']);
+    expect(commandList(race).slice(-4)).toEqual(['10 bits: Desolator', '20 bits: Kirov', '50 bits: Chronosphere', 'Channel points: Magnetron']);
     race.paused = true;
     expect(commandList(race)).toEqual([]);
     race.paused = false;
@@ -260,12 +260,14 @@ describe('audience interactions', () => {
       { heading: 'Join the race', commands: ['!rhino'] },
       { heading: 'Racers', commands: ['!shield', '!v3 [back|fwd]'] },
       { heading: 'Viewers', commands: ['!boost [name]', '!missile [name]', '!tesla [name]', '!nuke'] },
+      { heading: 'Channel points', commands: ['Magnetron'] },
     ]);
     race.enabled.delete('shield');
     race.enabled.delete('v3');
     race.enabled.delete('missile');
     race.enabled.add('bridge'); // a course with bridges in play
     race.chaos.delete('hype');
+    race.chaos.delete('magnetron');
     expect(commandBoard(race)).toEqual([
       { heading: 'Join the race', commands: ['!rhino'] },
       { heading: 'Viewers', commands: ['!boost [name]', '!tesla [name]', '!bridge B1'] },
@@ -1375,6 +1377,173 @@ describeInstall('bundled and release courses', () => {
     expect(course.startGrid).toHaveLength(10);
     expect(course.finishArea.size).toBeGreaterThan(0);
   }, 30_000);
+});
+
+describe('Magnetron', () => {
+  const redeem = (race: Race, viewerId = 'v', name = 'Vera') => paid(race, { viewerId, name, event: 'magnetron', via: 'redemption', reference: viewerId });
+  const calm = (seed = 1) => {
+    const race = racing(seed);
+    for (const r of race.racers) if (r.bot) r.botNext = Infinity;
+    ticks(race, 6 * TICK_HZ); // the field spreads out
+    race.sounds.length = 0;
+    return race;
+  };
+  /** The places (0 first, among the tanks still racing) its target came from over seeds 1–20, with `finished` tanks finished first. */
+  const targetPlaces = (finished: number) => new Set(Array.from({ length: 20 }, (_, i) => {
+    const race = calm(i + 1);
+    for (const r of race.racers.filter((r) => standings(race).findIndex((s) => s.name === r.name) < finished)) r.finishedAt = race.frame;
+    race.timer = race.finishFrames;
+    const order = standings(race).filter((s) => s.finishTime === undefined).map((s) => s.name);
+    redeem(race);
+    tickRace(race);
+    return order.indexOf(race.queue[0]!.picks[0]!.name);
+  }));
+
+  it('has a reward Twitch takes: an ASCII title of at most 45 characters, a prompt of at most 200, a price of 1 to 1,000,000,000', () => {
+    const { title, prompt, cost } = REWARDS.magnetron!;
+    expect(title).toMatch(/^[\x20-\x7e]{1,45}$/);
+    expect(prompt.length).toBeLessThanOrEqual(200);
+    expect(cost).toBeGreaterThanOrEqual(1);
+    expect(cost).toBeLessThanOrEqual(1e9);
+  });
+
+  it('targets a random tank from the front half of the tanks still racing, an odd count rounded up', () => {
+    expect([...targetPlaces(0)].sort()).toEqual([0, 1, 2, 3]); // 8 racing: the top 4
+    expect([...targetPlaces(1)].sort()).toEqual([0, 1, 2, 3]); // 7 racing: the top 4
+    expect([...targetPlaces(4)].sort()).toEqual([0, 1]); // 4 racing: the top 2
+    expect([...targetPlaces(5)].sort()).toEqual([0, 1]); // 3 racing: the top 2
+    expect([...targetPlaces(6)]).toEqual([0]); // 2 racing: the leading one
+  });
+
+  it.each([1, 2, 3, 4])('holds its target in the beam, then pulls it about 5 cells back onto a free drivable cell in front of it, unstunned, fulfilled (seed %i)', (seed) => {
+    const race = calm(seed);
+    redeem(race);
+    tickRace(race);
+    expect(race.sounds).toEqual(expect.arrayContaining(['magnetronVoice', 'magnetronBeam']));
+    const turn = race.queue[0]!, r = turn.picks[0]!, at = { x: r.tank!.x, y: r.tank!.y }, from = r.progress;
+    const place = standings(race).findIndex((s) => s.name === r.name);
+    ticks(race, 2 * TICK_HZ - 1);
+    expect([r.tank!.x, r.tank!.y], 'held in the beam').toEqual([at.x, at.y]);
+    expect(race.settlements).toEqual([]);
+    tickRace(race);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'fulfilled' }]);
+    expect(race.feed.at(-1)).toBe(`Vera ▸ MAGNETRON ▸ ${r.name}`);
+    expect(from - r.progress).toBeGreaterThan(3);
+    expect(from - r.progress).toBeLessThan(7);
+    expect(standings(race).findIndex((s) => s.name === r.name)).toBeGreaterThanOrEqual(place);
+    const { cell } = r.tank!;
+    expect(ARENA.blocked[cell.y * ARENA.width + cell.x]).toBe(false);
+    expect(race.racers.filter((o) => o !== r && o.tank!.cell.x === cell.x && o.tank!.cell.y === cell.y)).toEqual([]);
+    // The Magnetron stands about 3 cells further back along the course than the cell it lands on.
+    const stand = courseProgress(race.course, turn.stand!.x, turn.stand!.y, r.next);
+    expect(r.progress - stand).toBeGreaterThan(1.5);
+    expect(r.progress - stand).toBeLessThan(5);
+    expect([r.stunUntil, r.immunityUntil], 'no stun').toEqual([0, 0]);
+    // It flies for a second, then drives on.
+    ticks(race, TICK_HZ);
+    const landed = { x: r.tank!.x, y: r.tank!.y };
+    ticks(race, TICK_HZ);
+    expect([r.tank!.x, r.tank!.y]).not.toEqual([landed.x, landed.y]);
+  });
+
+  it('fizzles, refunded, when its target is shielded at landing, every front-half tank is shielded, or the race ends first', () => {
+    const shieldedLater = calm();
+    redeem(shieldedLater);
+    tickRace(shieldedLater);
+    const r = shieldedLater.queue[0]!.picks[0]!, from = r.progress;
+    r.shieldUntil = shieldedLater.frame + 10 * TICK_HZ;
+    ticks(shieldedLater, 2 * TICK_HZ);
+    expect(shieldedLater.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }]);
+    expect(shieldedLater.feed.at(-1)).toBe('Vera ▸ MAGNETRON · refunded');
+    expect(r.progress).toBeGreaterThanOrEqual(from);
+
+    const allShielded = calm();
+    for (const o of allShielded.racers) o.shieldUntil = Infinity;
+    redeem(allShielded);
+    tickRace(allShielded);
+    expect(allShielded.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }]);
+
+    const ended = calm();
+    redeem(ended);
+    redeem(ended, 'w', 'Wes');
+    tickRace(ended);
+    endRace(ended);
+    expect(ended.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }, { reference: 'w', outcome: 'refunded' }]);
+  });
+
+  it('fizzles, refunded, when no front-half tank has a cell at least a cell behind it to land on', () => {
+    const race = calm();
+    redeem(race);
+    // Under a cell into the course: no cell is a cell behind any of them.
+    for (const r of race.racers) r.progress = 0.5;
+    tickRace(race);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }]);
+  });
+
+  it('picks again at once when its target finishes before it lets go', () => {
+    const race = calm();
+    redeem(race);
+    tickRace(race);
+    const first = race.queue[0]!.picks[0]!;
+    ticks(race, 1.5 * TICK_HZ - 1);
+    first.finishedAt = race.frame; // 1.5 s into the build-up
+    race.timer = race.finishFrames;
+    tickRace(race);
+    const second = race.queue[0]!.picks[0]!;
+    expect(second).not.toBe(first);
+    ticks(race, TICK_HZ / 2);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'fulfilled' }]);
+    // Held only for the rest of the build-up, then its flight: it drives on a second after landing.
+    ticks(race, TICK_HZ);
+    const landed = { x: second.tank!.x, y: second.tank!.y };
+    ticks(race, TICK_HZ / 2);
+    expect([second.tank!.x, second.tank!.y]).not.toEqual([landed.x, landed.y]);
+  });
+
+  it('refunds a redemption while switched off in race setup, in a trial race or outside a race', () => {
+    const race = calm();
+    race.chaos.delete('magnetron');
+    expect(redeem(race)).toEqual({ ok: false, reason: 'switched off' });
+    race.chaos.add('magnetron');
+    endRace(race);
+    expect(redeem(race, 'w')).toEqual({ ok: false, reason: 'not racing' });
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    expect(redeem(race, 'x')).toEqual({ ok: false, reason: 'not racing' });
+    expect(race.settlements.map((s) => s.reference + ' ' + s.outcome)).toEqual(['v refunded', 'w refunded', 'x refunded']);
+  });
+
+  it('is free from the Twitch extension: held to the viewer cooldown, one waiting per viewer, and never from typed chat', () => {
+    const race = calm();
+    const press = (viewerId: string, via?: 'extension') => chat(race, { viewerId, name: viewerId, text: '!magnetron', ...via ? { via } : {} });
+    expect(press('a')).toEqual({ ok: false, reason: 'ignored' });
+    expect(press('a', 'extension')).toEqual({ ok: true, reason: 'queued' });
+    expect(eventChips(race).map((c) => c.label)).toEqual(['MAGNETRON · a']);
+    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'cooldown 60 s' });
+    expect(say(race, 'a', '!boost').reason).toBe('cooldown 60 s');
+    race.cooldowns.delete('a');
+    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'Magnetron already waiting' });
+    ticks(race, 2 * TICK_HZ + 1); // it lands
+    race.cooldowns.delete('a');
+    expect(press('a', 'extension').ok).toBe(true);
+    expect(race.settlements).toEqual([]); // nothing to settle
+    race.chaos.delete('magnetron');
+    expect(press('b', 'extension')).toEqual({ ok: false, reason: 'ignored' });
+  });
+
+  it('shows on the command board in the join window and ends the command list while racing, while switched on', () => {
+    const race = createRace(course(), 1);
+    openJoinWindow(race, { joinSeconds: 1 });
+    expect(commandBoard(race).at(-1)).toEqual({ heading: 'Channel points', commands: ['Magnetron'] });
+    say(race, 'a', '!rhino', 'Kane');
+    untilPhase(race, 'racing');
+    expect(commandList(race).at(-1)).toBe('Channel points: Magnetron');
+    race.chaos.delete('magnetron');
+    expect(commandList(race).at(-1)).toBe('50 bits: Chronosphere');
+    endRace(race);
+    openJoinWindow(race);
+    expect(commandBoard(race).map((g) => g.heading)).not.toContain('Channel points');
+  });
 });
 
 describe('trial race', () => {

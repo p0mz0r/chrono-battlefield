@@ -1,5 +1,5 @@
 import { TWITCH_CLIENT_ID } from '../../src/chat/twitchLogin.js';
-import { CHEER_PRICES, type ChatResult, type PaidEvent } from '../../src/race/race.js';
+import { CHEER_PRICES, type ChatResult, type CheerEvent } from '../../src/race/race.js';
 import type { Press, Purchase } from '../../src/chat/gameLink.js';
 
 // The extension backend (#187): a Cloudflare Worker that checks a game's Twitch token and hands its socket to one
@@ -16,7 +16,7 @@ const OFFLINE = { show: false };
 /** Extension PubSub's largest message. */
 const MAX_MESSAGE = 5 * 1024;
 /** The chat commands the rail's buttons send, bare (#198): a viewer can press nothing else. */
-const PRESSES = ['!rhino', '!boost', '!missile', '!tesla', '!shield', '!v3', '!nuke'];
+const PRESSES = ['!rhino', '!boost', '!missile', '!tesla', '!shield', '!v3', '!nuke', '!magnetron'];
 /** Milliseconds a press waits for the game's answer. */
 const ANSWER_WAIT = 3000;
 const GAME_OFFLINE: ChatResult = { ok: false, reason: 'Game offline' }, NO_ANSWER: ChatResult = { ok: false, reason: 'No answer' };
@@ -102,10 +102,10 @@ async function viewerOf(env: Env, request: Request): Promise<{ channel_id: strin
 }
 
 /** A Bits transaction receipt once it checks out: Twitch signed it, for one of the catalog's SKUs at its price (#191). */
-async function purchaseOf(env: Env, receipt: string | undefined): Promise<{ userId: string; event: PaidEvent; transactionId: string } | undefined> {
+async function purchaseOf(env: Env, receipt: string | undefined): Promise<{ userId: string; event: CheerEvent; transactionId: string } | undefined> {
   const claims = await claimsOf(env, receipt), data = claims?.data, sku = data?.product?.sku, cost = data?.product?.cost;
   if (claims?.topic !== 'bits_transaction_receipt' || !data?.userId || !data.transactionId || !Object.hasOwn(CHEER_PRICES, sku)) return undefined;
-  return cost?.type === 'bits' && cost.amount === CHEER_PRICES[sku as PaidEvent] ? { userId: data.userId, event: sku, transactionId: data.transactionId } : undefined;
+  return cost?.type === 'bits' && cost.amount === CHEER_PRICES[sku as CheerEvent] ? { userId: data.userId, event: sku, transactionId: data.transactionId } : undefined;
 }
 
 /** The extension's app access token for Get Users, kept until a minute before Twitch expires it. */
@@ -207,7 +207,7 @@ export class ChannelLink {
   }
 
   /** A viewer's checked purchase, sent as a press is: played once per receipt, and never lost to a failed Get Users. */
-  private async bits({ userId, event, transactionId }: { userId: string; event: PaidEvent; transactionId: string }): Promise<ChatResult> {
+  private async bits({ userId, event, transactionId }: { userId: string; event: CheerEvent; transactionId: string }): Promise<ChatResult> {
     if (!this.game()) return GAME_OFFLINE;
     // In storage, so a replayed receipt stays refused after the object hibernates.
     // ponytail: never trimmed, one key per purchase; and per channel, so a receipt replayed to another channel plays there.

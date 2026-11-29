@@ -5,6 +5,10 @@ export interface ChatSource {
   /** False while the connection is down: the stream shows the "chat offline" marker. Undefined while the first one is still opening. */
   online(): boolean | undefined;
   close(): void;
+  /** The game's channel-point rewards the channel lacks, once the source can tell (#226); undefined until then. */
+  missingRewards?(): PaidEvent[] | undefined;
+  /** Makes `event`'s reward: Twitch direct creates it at `cost` channel points; with Streamer.bot the operator made it by hand. */
+  makeReward?(event: PaidEvent, cost: number): Promise<void>;
 }
 
 /** Streamer.bot's WebSocket server, at its defaults. */
@@ -13,6 +17,9 @@ export const STREAMER_BOT_URL = 'ws://127.0.0.1:8080/';
 export const SETTLE_ACTION = 'Rhino Race settle';
 /** Where unsettled redemptions survive a page reload. */
 const PENDING_KEY = 'rhino-streamerbot-redemptions';
+/** The game's rewards the operator made in Streamer.bot, as far as the game knows: said so, or one was redeemed. */
+// ponytail: never forgets one, so a reward deleted in Streamer.bot later isn't asked for again; ask Streamer.bot for the channel's rewards if that bites.
+const MADE_KEY = 'rhino-streamerbot-rewards';
 /** Seconds before the first reconnect, doubling to the longest. */
 export const RETRY = { first: 1, longest: 30 };
 
@@ -51,6 +58,8 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
   /** Unsettled redemptions: ID to its reward, which `DoAction` hands back to Streamer.bot. */
   const { held: rewards, save } = heldRedemptions<{ id: string; title: string }>(race, PENDING_KEY);
   const open = () => socket?.readyState === 1;
+  const made = (): PaidEvent[] => { try { return JSON.parse(localStorage.getItem(MADE_KEY) ?? '[]') ?? []; } catch { return []; } };
+  const markMade = (event: PaidEvent) => { if (!made().includes(event)) localStorage.setItem(MADE_KEY, JSON.stringify([...made(), event])); };
   const viewer = (platform: string, user: User | null | undefined) => {
     const id = typeof user?.id === 'number' ? String(user.id) : user?.id;
     return text(id) && text(user!.name) ? { viewerId: `${platform.toLowerCase()}:${id}`, name: user!.name } : undefined;
@@ -83,7 +92,7 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
       if (!event && !retired) return;
       rewards.set(id, { id: reward.id, title: reward.title });
       save();
-      if (event) paid(race, { ...who, event, via: 'redemption', reference: id });
+      if (event) { markMade(event); paid(race, { ...who, event, via: 'redemption', reference: id }); }
       else race.settlements.push({ reference: id, outcome: 'refunded' });
     }
   };
@@ -120,5 +129,8 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
   return {
     online: () => up && !opened ? undefined : up,
     close() { closed = true; clearTimeout(retry); clearInterval(drain); socket?.close(); },
+    // Streamer.bot can't list the channel's rewards: one is missing until the operator says they made it or it is redeemed.
+    missingRewards: () => opened ? (Object.keys(REWARDS) as PaidEvent[]).filter((event) => !made().includes(event)) : undefined,
+    makeReward: async (event) => markMade(event),
   };
 }

@@ -64,7 +64,7 @@ const tick = (seconds: number) => { for (let n = 0; n < seconds * TICK_HZ; n++) 
 describe('game link', () => {
   it('opens a socket to the backend with the operator\'s Twitch login, and sends a snapshot as it opens', () => {
     expect([last().url, last().protocols]).toEqual(['wss://backend.test/game', ['rhino-game', 'acc-1']]);
-    expect(last().snapshots()).toEqual([{ show: true, phase: 'idle', countdown: 0, field: 0, interactions: ['boost', 'shield', 'missile', 'v3', 'tesla'], paid: ['chronosphere', 'kirov', 'desolator'], armed: false, racers: [] }]);
+    expect(last().snapshots()).toEqual([{ show: true, phase: 'idle', countdown: 0, field: 0, interactions: ['boost', 'shield', 'missile', 'v3', 'tesla'], paid: ['chronosphere', 'kirov', 'desolator', 'magnetron'], armed: false, racers: [] }]);
   });
 
   it('sends a change at most once a second', async () => {
