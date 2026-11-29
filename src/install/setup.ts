@@ -1,17 +1,17 @@
 import mark from '../../docs/brand/final/mark.png';
 import settleImport from '../chat/settleAction.sb?raw';
 import type { LinkStatus } from '../chat/gameLink.js';
-import { SETTLE_ACTION } from '../chat/streamerBot.js';
+import { SETTLE_ACTION, type ChatSource } from '../chat/streamerBot.js';
 import { missingRewards } from '../chat/twitch.js';
 import { HelixError, loginTwitch, logoutTwitch, twitchAccess, twitchLogin, twitchSession } from '../chat/twitchLogin.js';
 import '../panel.css';
-import { RETIRED_REWARDS, REWARDS } from '../race/race.js';
+import { RETIRED_REWARDS, REWARDS, type PaidEvent } from '../race/race.js';
 import { savedPath, useFolder } from './read.js';
 import { canLeave, EXTENSION_ID, overlaySlot, wizardSteps, type RaceForms, type Step } from './wizard.js';
 
 // Setup, in the game window (#161): a wizard, one step at a time, that opens by itself on the first start and on F2
 // between races. A change that needs a reload reopens it on the same step.
-/** The channel-point rewards the streamer makes: none while paid events are cheers only (#184). */
+/** The game's channel-point rewards (#226). */
 const rewards = Object.values(REWARDS);
 const TITLES: Record<Step, string> = { install: 'Install', chat: 'Chat source', streamerbot: 'Streamer.bot', twitch: 'Twitch login', extension: 'Twitch extension', obs: 'OBS capture', courses: 'Courses', race: 'Race setup', keys: 'Keys', trial: 'Trial race' };
 const dialog = document.createElement('dialog');
@@ -358,9 +358,9 @@ export function showSetup(problems: string[] = [], at?: Step) {
   if (!login) chip('.twitch-chip', 'Not logged in', 'bad');
   else if (missing.length) chip('.twitch-chip', `${login} · rewards missing`, 'bad');
   else chip('.twitch-chip', `Logged in as ${login}`, 'ok');
-  $('.twitch-status').textContent = !login ? `Log in once as the channel that streams.${rewards.length ? ` The game then creates its rewards. Set their cost and turn them on or off in Twitch's dashboard.` : ''}`
-    : missing.length ? `Logged in as ${login}. Rewards not created yet: ${missing.join(', ')}. If Twitch already has a reward with that title, delete or rename it, then reload.`
-    : `Logged in as ${login}.${rewards.length ? ` The game's rewards are created: set their cost and turn them on or off in Twitch's dashboard.` : ''}`;
+  $('.twitch-status').textContent = !login ? `Log in once as the channel that streams.${rewards.length ? ` The game then asks the price of each of its channel-point rewards and creates it.` : ''}`
+    : missing.length ? `Logged in as ${login}. Rewards not created yet: ${missing.join(', ')}. The game asks their price between races.`
+    : `Logged in as ${login}.${rewards.length ? ` The game's rewards are created: change their cost or turn them on or off in Twitch's dashboard.` : ''}`;
   if (login) $('.twitch-status').textContent += ' Logging out also stops Twitch-direct chat.';
   report(problems);
   render();
@@ -379,4 +379,57 @@ export function bindSetupKey(allowed: () => boolean) {
     history.replaceState(null, '', url);
     showSetup([], (Object.keys(TITLES) as Step[]).find((s) => s === at));
   }
+}
+
+/**
+ * The new-reward popup (#226): while `source` says one of the game's rewards is missing from the channel, and not during a
+ * race or setup, it names the reward and asks its price. Twitch direct creates it at that price; with Streamer.bot the
+ * operator makes it by hand, then says so. Later dismisses it until the next start.
+ */
+export function offerRewards(source: ChatSource, betweenRaces: () => boolean) {
+  const popup = document.createElement('dialog');
+  popup.className = 'panel setup reward-popup';
+  popup.setAttribute('aria-label', 'New channel-points reward');
+  const twitch = chatSource() === 'twitch';
+  let dismissed = false;
+  const offer = (event: PaidEvent) => {
+    const { title, prompt, cost } = REWARDS[event]!;
+    popup.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>New reward</h1></header><div class="scroll"><section>
+      <h2>${title}</h2>
+      <p>A new channel-points reward: <b>${title}</b>. Viewers see:</p><p class="hint prompt"></p>
+      <label class="field"><span>Price</span><input type="number" name="cost" min="1" max="1000000000" step="1" value="${cost}" required></label>
+      ${twitch ? `<p>The game creates it on your channel at this price. Change it or turn it off later in Twitch's dashboard.</p>`
+        : `<ol class="how"><li>In Streamer.bot, click Create Reward (rewards made in Twitch's dashboard can't be refunded).</li><li>Title exactly <b>${title}</b>, cost the price above, and this prompt. Click a field to copy it.</li></ol>
+        <div class="pairs"><input class="copy" readonly value="${title}"><input class="copy" readonly></div>`}
+      <p class="report bad" hidden></p>
+      <div class="row"><button type="button" class="primary make">${twitch ? 'Create reward' : 'Done, I made it'}</button><button type="button" class="later">Later</button></div>
+    </section></div></div>`;
+    popup.querySelector('.prompt')!.textContent = prompt;
+    const copyPrompt = popup.querySelector<HTMLInputElement>('.pairs input:last-child');
+    if (copyPrompt) copyPrompt.value = prompt;
+    for (const input of popup.querySelectorAll<HTMLInputElement>('input.copy')) input.addEventListener('click', () => { input.select(); void navigator.clipboard.writeText(input.value); });
+    const price = popup.querySelector<HTMLInputElement>('[name=cost]')!, error = popup.querySelector<HTMLElement>('.report')!, make = popup.querySelector<HTMLButtonElement>('.make')!;
+    make.onclick = async () => {
+      if (!price.checkValidity()) return price.reportValidity();
+      make.disabled = true;
+      try {
+        await source.makeReward!(event, Number(price.value));
+        popup.close();
+      } catch (err) {
+        error.hidden = false;
+        error.textContent = err instanceof HelixError && err.status === 400
+          ? `Twitch refused it: the channel may already have a reward titled ${title} that the game didn't make. Delete or rename it on Twitch, then try again.`
+          : `Twitch didn't create it (${(err as Error).message ?? err}). Try again.`;
+      } finally { make.disabled = false; }
+    };
+    popup.querySelector<HTMLButtonElement>('.later')!.onclick = () => { dismissed = true; popup.close(); };
+    popup.showModal();
+  };
+  document.body.append(popup);
+  const check = setInterval(() => {
+    if (dismissed) return clearInterval(check);
+    if (popup.open || dialog.open || !betweenRaces() || source.online() !== true) return;
+    const missing = source.missingRewards?.();
+    if (missing?.length) offer(missing[0]!);
+  }, 1000);
 }

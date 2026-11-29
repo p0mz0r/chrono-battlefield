@@ -46,24 +46,28 @@ export interface ChatResult {
  * Kirov's is open-ended: it lands with its last bomb).
  */
 // ponytail: the Kirov's Infinity build-up keeps it playing until `kirovRun` sets its real landing; a per-event phase if more events wait like this.
-export const BIG_EVENTS = { chronosphere: { label: 'CHRONOSPHERE', buildUp: 3 }, nuke: { label: 'NUKE', buildUp: 3 }, kirov: { label: 'KIROV', buildUp: Infinity }, desolator: { label: 'DESOLATOR', buildUp: 2 } } as const;
+export const BIG_EVENTS = { chronosphere: { label: 'CHRONOSPHERE', buildUp: 3 }, nuke: { label: 'NUKE', buildUp: 3 }, kirov: { label: 'KIROV', buildUp: Infinity }, desolator: { label: 'DESOLATOR', buildUp: 2 }, magnetron: { label: 'MAGNETRON', buildUp: 2 } } as const;
 export type BigEvent = keyof typeof BIG_EVENTS;
-/** A big event one viewer pays for with a cheer: every big event but the nuke. */
+/** A big event one viewer pays for, with a cheer or a redemption: every big event but the nuke. */
 export type PaidEvent = Exclude<BigEvent, 'nuke'>;
+/** A paid event a cheer sets off: every one but the Magnetron, which takes channel points. */
+export type CheerEvent = Exclude<PaidEvent, 'magnetron'>;
 /** Each paid event's name, as viewers see it in the command list. */
-export const PAID_TITLES: Record<PaidEvent, string> = { kirov: 'Kirov', desolator: 'Desolator', chronosphere: 'Chronosphere' };
+export const PAID_TITLES: Record<PaidEvent, string> = { kirov: 'Kirov', desolator: 'Desolator', chronosphere: 'Chronosphere', magnetron: 'Magnetron' };
 /**
- * The channel-point rewards and what each sets off: its title (ASCII, at most 45 characters, viewer-facing only) and the
- * prompt viewers see (at most 200). None yet: paid events are cheers only (#184); the redemption path stays for later rewards.
+ * The channel-point rewards and what each sets off: its title (ASCII, at most 45 characters, viewer-facing only), the
+ * prompt viewers see (at most 200) and the cost the operator is offered when the game first asks (#226).
  */
-export const REWARDS: Partial<Record<PaidEvent, { title: string; prompt: string }>> = {};
+export const REWARDS: Partial<Record<PaidEvent, { title: string; prompt: string; cost: number }>> = {
+  magnetron: { title: 'Magnetron', prompt: 'A Yuri Magnetron grabs a random tank from the front half of the race with its magnetic beam and pulls it about 5 cells back through the air. Waits its turn with the other big events.', cost: 5000 },
+};
 /** Titles of the rewards paid events had before they became cheers only (#184): their redemptions are refunded. */
 export const RETIRED_REWARDS = ['Kirov', 'Desolator', 'Chronosphere'];
 /** The bits a chat cheer must be exactly to set off each paid event (#175); distinct, so each amount means one event. */
-export const CHEER_PRICES: Record<PaidEvent, number> = { desolator: 10, kirov: 20, chronosphere: 50 };
+export const CHEER_PRICES: Record<CheerEvent, number> = { desolator: 10, kirov: 20, chronosphere: 50 };
 /** The paid event a chat cheer of this many bits sets off, if any: an ordinary cheer sets off nothing. */
-export function cheerEvent(bits: number): PaidEvent | undefined {
-  return (Object.keys(CHEER_PRICES) as PaidEvent[]).find((event) => CHEER_PRICES[event] === bits);
+export function cheerEvent(bits: number): CheerEvent | undefined {
+  return (Object.keys(CHEER_PRICES) as CheerEvent[]).find((event) => CHEER_PRICES[event] === bits);
 }
 /** What race setup can switch off: the hype meter (and with it the nuke) and each paid event. */
 export type Chaos = 'hype' | PaidEvent;
@@ -87,6 +91,11 @@ export const KIROV = { ahead: [5, 10], clear: 3, wait: 20, range: 2.5, bombs: 7,
  * speed factor at the centre and seconds it lasts.
  */
 export const DESOLATOR = { ahead: 12, radius: 5, centre: 0.25, lasts: 15 } as const;
+/**
+ * Magnetron tuning (#226): cells back along the ideal line it pulls its target (about 5 tank lengths), cells further
+ * back it hovers behind that landing, seconds the tank flies, and the viewer cooldown after the extension's free one.
+ */
+export const MAGNETRON = { pull: 5, behind: 3, flight: 1, cooldown: 60 } as const;
 
 /** Hype meter tuning (#107): points per accepted interaction, grace and drain in seconds, full, the armed spell, chat-wide events a race. */
 export const HYPE = { command: 1, redemption: 2, cheer: 3, grace: 5, drain: 2, full: 30, armed: 30, calls: 5, perRace: 2 } as const;
@@ -149,7 +158,13 @@ export interface Turn {
   ship: { x: number; y: number; waitUntil: number; firstDrop: number | undefined; caught: Racer[] } | undefined;
   /** Desolator: the point (cells) its radiation lands on. */
   patch: { x: number; y: number } | undefined;
+  /** Magnetron: the point (cells) it hovers over, behind where its target will land. */
+  magnet: { x: number; y: number } | undefined;
 }
+
+/** A big event in the queue, its turn not come yet. */
+const newTurn = (event: BigEvent, viewerId: string, by: string, extra: Partial<Turn> = {}): Turn =>
+  ({ event, viewerId, by, reference: undefined, cheer: false, retryAt: 0, lands: undefined, picks: [], callers: [], firstAway: undefined, ship: undefined, patch: undefined, magnet: undefined, ...extra });
 
 /** Radiation on the course: its centre in cells and the race frames it landed and fades on. */
 export interface Radiation {
@@ -189,6 +204,8 @@ export interface Racer {
   warp: { from: Cell; to: Cell; at: number } | undefined;
   /** The last knockback, drawn only: the cells the tank is thrown back along, from the one it was caught on to the one it landed on, and the race frame. */
   knock: { path: Spot[]; at: number } | undefined;
+  /** The last Magnetron pull, drawn only: where (cells) the tank was lifted from and the race frame it was let go. */
+  pull: { from: { x: number; y: number; deck: boolean }; at: number } | undefined;
 }
 
 export interface Race {
@@ -271,9 +288,12 @@ export function commandList(race: Race): string[] {
   if (race.phase !== 'racing') return [];
   return [...interactions.filter((verb) => race.enabled.has(verb))
     .map((verb) => `${label(verb)}${COMMANDS[verb].racers ? ' (racers)' : ''}`), ...armed(race) ? ['!nuke'] : [],
-    ...(Object.keys(CHEER_PRICES) as PaidEvent[]).filter((event) => race.chaos.has(event)).sort((a, b) => CHEER_PRICES[a] - CHEER_PRICES[b])
-      .map((event) => `${CHEER_PRICES[event]} bits: ${PAID_TITLES[event]}`)];
+    ...(Object.keys(CHEER_PRICES) as CheerEvent[]).filter((event) => race.chaos.has(event)).sort((a, b) => CHEER_PRICES[a] - CHEER_PRICES[b])
+      .map((event) => `${CHEER_PRICES[event]} bits: ${PAID_TITLES[event]}`), ...rewardsOn(race).map((title) => `Channel points: ${title}`)];
 }
+
+/** The titles of the channel-point rewards whose events race setup leaves on. */
+const rewardsOn = (race: Race) => (Object.keys(REWARDS) as PaidEvent[]).filter((event) => race.chaos.has(event)).map((event) => REWARDS[event]!.title);
 
 /** One row of the command board: who may use its commands, and those commands with their argument hints. */
 export interface CommandGroup {
@@ -289,6 +309,7 @@ export function commandBoard(race: Race): CommandGroup[] {
     { heading: 'Join the race', commands: [label('rhino')] },
     { heading: 'Racers', commands: on.filter((verb) => COMMANDS[verb].racers).map(label) },
     { heading: 'Viewers', commands: [...on.filter((verb) => !COMMANDS[verb].racers).map(label), ...hypeLive(race) ? ['!nuke'] : []] },
+    { heading: 'Channel points', commands: rewardsOn(race) },
   ].filter((group) => group.commands.length);
 }
 
@@ -334,6 +355,7 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   const word = words[0] ?? '';
   if (!word.startsWith('!')) return IGNORED;
   if (word === '!nuke') return words.length === 1 ? callNuke(race, line) : IGNORED;
+  if (word === '!magnetron') return words.length === 1 && line.via === 'extension' ? freeMagnetron(race, line) : IGNORED;
   const verb = word.slice(1) as keyof typeof COMMANDS;
   if (!Object.hasOwn(COMMANDS, verb)) return IGNORED;
   if (verb === 'rhino') {
@@ -349,12 +371,9 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   }
   if (race.phase !== 'racing' || !race.enabled.has(verb)) return IGNORED;
   if ((verb === 'shield' && words.length !== 1) || (verb === 'bridge' && words.length !== 2) || (verb === 'v3' && words[1] && !['back', 'fwd'].includes(words[1])) || (verb !== 'shield' && words.length > 2)) return IGNORED;
-  const reject = (reason: string): ChatResult => {
-    postThrottled(race, line.viewerId, `${line.name}: ${reason}`);
-    return { ok: false, reason };
-  };
-  const left = (race.cooldowns.get(line.viewerId) ?? 0) - race.frame;
-  if (left > 0) return reject(`cooldown ${Math.ceil(left / TICK_HZ)} s`);
+  const reject = (reason: string) => rejectLine(race, line, reason);
+  const cooling = cooldownLeft(race, line);
+  if (cooling) return cooling;
   if (verb === 'bridge') {
     const result = toggleBridge(race, words[1]);
     if (!result.ok) return reject(result.reason);
@@ -404,9 +423,33 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   return { ok: true, reason: `${verb} ${target.name}` };
 }
 
+/** A failed chat line: the feed says why, throttled. */
+function rejectLine(race: Race, line: ChatLine, reason: string): ChatResult {
+  postThrottled(race, line.viewerId, `${line.name}: ${reason}`);
+  return { ok: false, reason };
+}
+
+/** The bounce while the viewer's cooldown runs, if it does. */
+function cooldownLeft(race: Race, line: ChatLine): ChatResult | undefined {
+  const left = (race.cooldowns.get(line.viewerId) ?? 0) - race.frame;
+  return left > 0 ? rejectLine(race, line, `cooldown ${Math.ceil(left / TICK_HZ)} s`) : undefined;
+}
+
+/** The Twitch extension's free Magnetron button (#226): queued like a redemption, held to the viewer cooldown, one waiting per viewer. */
+function freeMagnetron(race: Race, line: ChatLine): ChatResult {
+  if (race.phase !== 'racing' || !race.chaos.has('magnetron')) return IGNORED;
+  const cooling = cooldownLeft(race, line);
+  if (cooling) return cooling;
+  if (race.queue.some((t) => t.event === 'magnetron' && t.viewerId === line.viewerId)) return rejectLine(race, line, 'Magnetron already waiting');
+  race.cooldowns.set(line.viewerId, race.frame + MAGNETRON.cooldown * TICK_HZ);
+  race.queue.push(newTurn('magnetron', line.viewerId, line.name));
+  addHype(race, HYPE.command);
+  return { ok: true, reason: 'queued' };
+}
+
 /** Seconds a viewer's cooldown runs after `result` of their `verb`: the command's own after a success, what a cooldown bounce says is left. */
-export function cooldownAfter(verb: Interaction, { ok, reason }: ChatResult): number {
-  return ok ? COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
+export function cooldownAfter(verb: Interaction | 'magnetron', { ok, reason }: ChatResult): number {
+  return ok ? verb === 'magnetron' ? MAGNETRON.cooldown : COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
 }
 
 /** `!nuke` while armed: free, and each viewer counts once per armed spell. */
@@ -419,7 +462,7 @@ function callNuke(race: Race, line: ChatLine): ChatResult {
     // The next turn: behind only a big event already playing and nukes already waiting.
     let at = 0;
     while (race.queue[at] && (race.queue[at]!.lands !== undefined || race.queue[at]!.event === 'nuke')) at++;
-    race.queue.splice(at, 0, { event: 'nuke', viewerId: '', by: 'CHAT', reference: undefined, cheer: false, retryAt: 0, lands: undefined, picks: [], callers: [...hype.calls.values()], firstAway: undefined, ship: undefined, patch: undefined });
+    race.queue.splice(at, 0, newTurn('nuke', '', 'CHAT', { callers: [...hype.calls.values()] }));
     race.hype = emptyHype();
     race.chatWide++;
   }
@@ -438,7 +481,7 @@ export function paid(race: Race, line: PaidLine): ChatResult {
     settle(race, line.reference, 'refunded');
     return { ok: false, reason: 'switched off' };
   }
-  const turn: Turn = { event: line.event, viewerId: line.viewerId, by: line.name, reference: cheer ? undefined : line.reference, cheer, extension, retryAt: 0, lands: undefined, picks: [], callers: [], firstAway: undefined, ship: undefined, patch: undefined };
+  const turn = newTurn(line.event, line.viewerId, line.name, { reference: cheer ? undefined : line.reference, cheer, extension });
   if (cheer && !viewersRacing(race)) {
     race.carried.push(turn);
     return { ok: true, reason: 'next race' };
@@ -498,11 +541,13 @@ function playEvents(race: Race): void {
   if (due < 0) return;
   const turn = race.queue.splice(due, 1)[0]!;
   race.queue.unshift(turn);
-  const nuke = turn.event === 'nuke', kirov = turn.event === 'kirov', desolator = turn.event === 'desolator', aim = turn.event === 'chronosphere' ? swapPicks : leaderTarget;
+  const nuke = turn.event === 'nuke', kirov = turn.event === 'kirov', desolator = turn.event === 'desolator', magnetron = turn.event === 'magnetron';
+  const aim = turn.event === 'chronosphere' ? swapPicks : magnetron ? magnetPick : leaderTarget;
   if (turn.lands === undefined) {
     if (!aim(race, turn)) return fizzle(race);
     turn.lands = race.frame + BIG_EVENTS[turn.event].buildUp * TICK_HZ;
-    race.sounds.push({ nuke: 'nukeLaunch', chronosphere: 'chronoSelect', kirov: 'kirovCreated', desolator: 'desolatorVoice' }[turn.event]);
+    race.sounds.push({ nuke: 'nukeLaunch', chronosphere: 'chronoSelect', kirov: 'kirovCreated', desolator: 'desolatorVoice', magnetron: 'magnetronVoice' }[turn.event]);
+    if (magnetron) race.sounds.push('magnetronBeam');
     // ponytail: aimed by top speed on clear ground; a slower leading tank meets it later, a faster one is over its edge.
     if (desolator) {
       const { x, y } = lineAt(race.course, turn.picks[0]!.progress + DESOLATOR.ahead);
@@ -526,6 +571,9 @@ function playEvents(race: Race): void {
       race.radiation.push({ x: turn.patch!.x, y: turn.patch!.y, from: race.frame, until: race.frame + DESOLATOR.lasts * TICK_HZ });
       race.sounds.push('desolatorDeploy');
       post(race, `${turn.by} ▸ ${BIG_EVENTS.desolator.label} ▸ ${turn.picks[0]!.name}`);
+    } else if (magnetron) {
+      if (!pull(race, turn.picks[0]!)) return fizzle(race);
+      post(race, `${turn.by} ▸ ${BIG_EVENTS.magnetron.label} ▸ ${turn.picks[0]!.name}`);
     } else {
       if (!chronosphere(race, turn.picks[0]!, turn.picks[1]!)) return fizzle(race);
       race.sounds.push('chrono');
@@ -622,6 +670,39 @@ function knockBack(race: Race, r: Racer): void {
   if (!route.length) path.push(shift.landing);
   r.knock = { path, at: race.frame };
   move(race, r, shift);
+}
+
+/** Where the Magnetron pulls `r`: the nearest cell to `MAGNETRON.pull` cells back along the ideal line that is at least a cell behind it. */
+const pullShift = (race: Race, r: Racer) => shiftTo(race, r, r.progress - MAGNETRON.pull, (s, next) => courseProgress(race.course, s.x + 0.5, s.y + 0.5, next) <= r.progress - 1);
+
+/**
+ * Keeps the Magnetron's target while it races, else picks a random unshielded tank from the front half of the tanks still
+ * racing (rounded up) that has somewhere to land; it hovers behind that landing and holds the tank in its beam (no stun)
+ * through the build-up. False with no target, or once the target is shielded.
+ */
+function magnetPick(race: Race, turn: Turn): boolean {
+  const kept = turn.picks[0];
+  if (kept && kept.finishedAt === undefined) return kept.shieldUntil <= race.frame;
+  const order = ranked(race).filter((r) => r.finishedAt === undefined);
+  const front = order.slice(0, Math.ceil(order.length / 2)).filter((r) => r.shieldUntil <= race.frame && pullShift(race, r));
+  const r = front[Math.floor(random(race.field) * front.length)];
+  turn.picks = r ? [r] : [];
+  if (!r) return false;
+  const { x, y } = lineAt(race.course, r.progress - MAGNETRON.pull - MAGNETRON.behind);
+  turn.magnet = { x, y };
+  r.tank!.stunnedUntil = Math.max(r.tank!.stunnedUntil, race.field.frame + BIG_EVENTS.magnetron.buildUp * TICK_HZ);
+  return true;
+}
+
+/** The Magnetron lets go: `r` flies back to where it lands, held there till it touches down; false with nowhere to land. */
+function pull(race: Race, r: Racer): boolean {
+  const shift = pullShift(race, r);
+  if (!shift) return false;
+  const tank = r.tank!;
+  r.pull = { from: { x: tank.x / 256, y: tank.y / 256, deck: tank.cell.deck }, at: race.frame };
+  move(race, r, shift);
+  tank.stunnedUntil = Math.max(tank.stunnedUntil, race.field.frame + MAGNETRON.flight * TICK_HZ);
+  return true;
 }
 
 /** The big event playing now: its turn has come and it hasn't landed yet. */
@@ -729,7 +810,7 @@ function move(race: Race, r: Racer, { landing, next }: Shift): void {
 }
 
 const racer = (race: Race, name: string, viewerId?: string): Racer =>
-  ({ viewerId, name, bot: viewerId === undefined, colour: race.racers.length, tank: undefined, next: 0, fork: undefined, progress: 0, finishedAt: undefined, tie: random(race.field), boostUntil: 0, shieldUntil: 0, stunUntil: 0, immunityUntil: 0, protectedUntil: 0, botNext: 0, botV3Next: false, warp: undefined, knock: undefined });
+  ({ viewerId, name, bot: viewerId === undefined, colour: race.racers.length, tank: undefined, next: 0, fork: undefined, progress: 0, finishedAt: undefined, tie: random(race.field), boostUntil: 0, shieldUntil: 0, stunUntil: 0, immunityUntil: 0, protectedUntil: 0, botNext: 0, botV3Next: false, warp: undefined, knock: undefined, pull: undefined });
 
 function launchV3(race: Race, firer: Racer, back: boolean): void {
   race.sounds.push('cannon', 'v3Launch');

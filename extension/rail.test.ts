@@ -44,13 +44,13 @@ describe('the rail', () => {
 
   it('shows "race on" and the random-tank tiles to a viewer who is not racing', () => {
     expect(rail(heard(), '42', undefined, 1000))
-      .toEqual({ state: 'race', field: 10, me: undefined, shared: true, ownTank: [], randomTank: ['boost', 'missile', 'tesla'], nuke: false, back: false, bits: [] });
+      .toEqual({ state: 'race', field: 10, me: undefined, shared: true, ownTank: [], randomTank: ['boost', 'missile', 'tesla'], nuke: false, back: false, magnetron: false, bits: [] });
   });
 
   it("shows a racer's place, progress and house colour, with Shield and V3 for their own tank", () => {
     const me = { id: '42', place: 8, progress: 63, colour: '#ff4fd8', finished: false };
     expect(rail(heard({ racers: [{ id: '7', place: 1, progress: 90, colour: '#ff5050', finished: false }, me] }), '42', undefined, 1000))
-      .toEqual({ state: 'race', field: 10, me, shared: true, ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile', 'tesla'], nuke: false, back: false, bits: [] });
+      .toEqual({ state: 'race', field: 10, me, shared: true, ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile', 'tesla'], nuke: false, back: false, magnetron: false, bits: [] });
   });
 
   it('keeps the random-tank tiles but drops Shield and V3 once the racer has finished', () => {
@@ -120,6 +120,15 @@ describe('the cooldown ring', () => {
   it('folds the five personal tiles into a ring for the cooldown of a successful press, captioned with what was used', () => {
     expect(rail(heard({ racers: [me] }, 13_000), '42', undefined, 14_000, reply('missile', true, 'missile Seth')))
       .toMatchObject({ ownTank: [], randomTank: [], cooldown: { used: 'missile', left: 18_000, total: 30_000 } });
+  });
+
+  it('offers the Magnetron free while switched on, Bits or not, folding it into the ring with the personal tiles', () => {
+    const on = heard({ racers: [me], paid: ['kirov', 'magnetron'] }, 13_000);
+    expect(rail(on, '42', undefined, 14_000)).toMatchObject({ magnetron: true, bits: [] });
+    expect(rail(heard({ racers: [me] }, 13_000), '42', undefined, 14_000)).toMatchObject({ magnetron: false });
+    expect(rail(on, '42', undefined, 14_000, reply('magnetron', true, 'queued')))
+      .toMatchObject({ magnetron: false, randomTank: [], cooldown: { used: 'magnetron', left: 48_000, total: 60_000 } });
+    expect(rail(on, '42', undefined, 14_000, reply('boost', true, 'boost Seth'))).toMatchObject({ magnetron: false });
   });
 
   it('starts the ring from a bounce off a cooldown started in chat, with nothing to name as used', () => {

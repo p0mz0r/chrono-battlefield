@@ -21,11 +21,12 @@ describeInstall('interaction art from the install', () => {
   let vfs: Vfs;
   beforeAll(async () => { vfs = await mountTheater(readFromDir, 'temperate'); });
 
-  it('prerenders the Tesla tank like the Rhino: 32 hull and 32 turret facings', () => {
-    const tesla = prerenderTank(vfs, 'temperate', 'ttnk');
-    expect(tesla.body.frames).toHaveLength(32);
-    expect(tesla.turret.sprite.frames).toHaveLength(32);
-    expect(painted(tesla.body.colorRgba)).toBe(true);
+  it.each(['ttnk', 'tele'])('prerenders the Tesla tank and the Magnetron (%s) like the Rhino: 32 hull and 32 turret facings', (unit) => {
+    const tank = prerenderTank(vfs, 'temperate', unit);
+    expect(tank.body.frames).toHaveLength(32);
+    expect(tank.turret.sprite.frames).toHaveLength(32);
+    expect(painted(tank.body.colorRgba)).toBe(true);
+    expect(painted(tank.turret.sprite.colorRgba)).toBe(true);
   });
 
   it('prerenders a Rhino per house colour from rulesmd [Colors]: enough for a full field, recolouring only the house-colour area', () => {
