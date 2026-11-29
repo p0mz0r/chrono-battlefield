@@ -26,6 +26,8 @@ export interface CourseFile {
   finish: XY;
   /** One cell of each bridge in play, `B1`… in the order the ideal line meets them. */
   bridges: XY[];
+  /** War factories (#207): the north (top-left) cell of each one's foundation. Missing in older files means none. */
+  factories?: XY[];
 }
 
 /** A course's file name: `courses/<slug>.json`. */
@@ -49,6 +51,7 @@ export function isCourseFile(file: unknown): file is CourseFile {
       (fork.weight === undefined || (Number.isInteger(fork.weight) && fork.weight >= 0 && fork.weight <= 100)) &&
       Array.isArray(fork.via) && fork.via.length > 0 && fork.via.every(cell)) &&
       new Set(f.forks.map((fork) => fork.from)).size === f.forks.length)) &&
+    (f.factories === undefined || (Array.isArray(f.factories) && f.factories.every(cell))) &&
     f.laps.every((lap) => lap && typeof lap === 'object' && ['from', 'to', 'count'].every((key) => Number.isInteger((lap as Record<string, unknown>)[key])));
 }
 
@@ -71,7 +74,18 @@ export interface Course {
   forks: Map<number, { to: number; weight: number; via: Cell[]; line: LinePoint[]; along: number[]; length: number }>;
   /** Length of the ideal line in cells. */
   length: number;
+  /** War factories: the north cell of each one's foundation. */
+  factories: Cell[];
 }
+
+/** A war factory's foundation in cells, x by y (artmd `[NAWEAP] Foundation=5x3`). */
+export const FACTORY_SIZE = [5, 3] as const;
+/** The point (cells) a war factory's range is measured from: the middle of its foundation. */
+export const factoryCentre = (f: Cell) => ({ x: f.x + FACTORY_SIZE[0] / 2, y: f.y + FACTORY_SIZE[1] / 2 });
+/** The cell a war factory's terror drones drive out of: the middle cell of its foundation, its vehicle bay. */
+export const factoryDoor = (f: Cell): Spot => ({ x: f.x + (FACTORY_SIZE[0] >> 1), y: f.y + (FACTORY_SIZE[1] >> 1), deck: false });
+/** Ground cell indices of a war factory's foundation. */
+export const factoryCells = (grid: { width: number }, f: Cell) => Array.from({ length: FACTORY_SIZE[0] * FACTORY_SIZE[1] }, (_, i) => (f.y + Math.floor(i / FACTORY_SIZE[0])) * grid.width + f.x + i % FACTORY_SIZE[0]);
 
 /** Finish area radius in cells (3 tanks wide). */
 export const FINISH_RADIUS = 1.5;
@@ -133,7 +147,7 @@ export function loadCourse(file: CourseFile, mapBytes: Uint8Array, grid: CellGri
     }
   }
 
-  return { file, startGrid, waypoints, forks, finish, finishArea: finishAreaOf(grid, finish), ...traced };
+  return { file, startGrid, waypoints, forks, finish, finishArea: finishAreaOf(grid, finish), factories: (file.factories ?? []).map(cell), ...traced };
 }
 
 /** Ground cell indices of the finish area around `finish`. */

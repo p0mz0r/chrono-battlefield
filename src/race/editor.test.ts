@@ -26,6 +26,20 @@ it('validates placements and lap sections before saving', () => {
   expect(inspectCourse(invalid, bytes, grid).errors.join(' ')).toMatch(/distinct.*drivable.*bridge.*deck.*overlap/i);
 });
 
+it('places a war factory only where its 5×3 foundation has room: flat clear ground, off the course and other factories', () => {
+  const open: CellGrid = { ...grid, width: 20, height: 20, speed: Array(400).fill(1), level: Array(400).fill(0), ramp: Array(400).fill(0),
+    blocked: Array(400).fill(false), deck: Array(400).fill(-1), bridge: Array(400).fill(-1), bridges: [] };
+  const draft = { ...file(), waypoints: [[17, 2], [17, 17], [2, 17]] as [number, number][], laps: [], finish: [1, 15] as [number, number], factories: [[6, 6], [11, 6]] as [number, number][] };
+  expect(inspectCourse(draft, bytes, open).errors).toEqual([]); // side by side inside the loop
+  draft.factories = [[6, 6], [9, 7], [13, 10], [17, 6], [6, 10], [6, 13]];
+  open.level[11 * 20 + 7] = 1; // one cell of the fifth raised
+  open.blocked[13 * 20 + 10] = true; // a tree under the sixth
+  expect(inspectCourse(draft, bytes, open).errors).toEqual([
+    'War factory 2 overlaps another.', 'War factory 3 is on the course.', 'War factory 4 does not fit on the map.',
+    'War factory 5 needs flat ground.', 'War factory 6 needs clear drivable ground.',
+  ]);
+});
+
 it('reports an empty start grid without exposing a loader error', () => {
   const draft = file();
   draft.startGrid = [];

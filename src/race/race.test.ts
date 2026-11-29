@@ -1158,6 +1158,188 @@ describe('Desolator', () => {
   });
 });
 
+describe('war factory', () => {
+  /** A trial race on the loop with a war factory just south of the start grid (range centre 2.5, 6.5: every start cell within 6), bots held still on their start cells. */
+  const held = (factories: [number, number][] = [[0, 5]], seed = 1) => {
+    const race = createRace(course({ ...loopCourse(), factories }), ARENA, seed);
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    for (const r of race.racers) { r.botNext = Infinity; r.tank!.stunnedUntil = Infinity; }
+    race.sounds.length = 0;
+    return race;
+  };
+  /** Frames a drone set off on during `seconds` of racing. */
+  const dronesOut = (race: Race, seconds: number) => {
+    const at: number[] = [];
+    for (let i = 0; i < seconds * TICK_HZ; i++) {
+      tickRace(race);
+      if (race.sounds.includes('droneOut')) at.push(race.frame);
+      race.sounds.length = 0;
+    }
+    return at;
+  };
+
+  it('sets off a terror drone at once and every 5 s while a tank is in range', () => {
+    const race = held();
+    expect(dronesOut(race, 16)).toEqual([1, 151, 301, 451]);
+  });
+
+  it('sets off none while no tank is in range', () => {
+    expect(dronesOut(held([[22, 14]]), 20)).toEqual([]); // range centre 24.5, 15.5: the start grid is 15+ cells off
+  });
+
+  it('sets off none while every tank in range has drone immunity or a shield', () => {
+    const race = held();
+    race.racers.forEach((r, i) => { if (i % 2) r.shieldUntil = Infinity; else r.droneImmunityUntil = Infinity; });
+    expect(dronesOut(race, 20)).toEqual([]);
+  });
+
+  it('sends a drone at a random eligible tank in range', () => {
+    const targets = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => {
+      const race = held(undefined, seed);
+      race.racers[0]!.shieldUntil = Infinity;
+      tickRace(race);
+      expect(race.drones).toHaveLength(1);
+      return race.drones[0]!.target;
+    }).map((r) => r.name));
+    expect(targets.has('Bot1')).toBe(false);
+    expect(targets.size).toBeGreaterThan(2);
+  });
+
+  it('latches on at 20% speed, lets go 5 s later, and the tank has 30 s of drone immunity from then', () => {
+    const race = held();
+    const [tank, ...others] = race.racers;
+    for (const r of others) r.shieldUntil = Infinity;
+    let latched = 0;
+    while (!latched) { tickRace(race); if (race.sounds.includes('droneLatch')) latched = race.frame; race.sounds.length = 0; }
+    expect(race.drones).toEqual([]);
+    for (let f = latched + 1; f < latched + 5 * TICK_HZ; f++) { tickRace(race); expect(tank!.tank!.speedFactor).toBe(0.2); }
+    tickRace(race);
+    expect(tank!.tank!.speedFactor).toBe(1);
+    expect(dronesOut(race, 31)[0]).toBe(latched + 35 * TICK_HZ);
+  });
+
+  it('a shield raised while the drone is on its way blocks it, with no drone immunity', () => {
+    const race = held();
+    const [tank, ...others] = race.racers;
+    for (const r of others) r.shieldUntil = Infinity;
+    tickRace(race);
+    expect(race.drones[0]!.target).toBe(tank);
+    tank!.shieldUntil = race.frame + 6 * TICK_HZ;
+    ticks(race, 3 * TICK_HZ);
+    expect(race.drones).toEqual([]);
+    expect([tank!.dronedUntil, tank!.droneImmunityUntil, tank!.tank!.speedFactor]).toEqual([0, 0, 1]);
+    race.sounds.length = 0;
+    expect(dronesOut(race, 4)).toEqual([1 + 6 * TICK_HZ]); // the frame the shield ends
+  });
+
+  it('the 20% stacks with boost and radiation, and a stunned tank restarts at it once the stun ends', () => {
+    const race = held();
+    const [r, ...others] = race.racers, tank = r!.tank!;
+    for (const o of others) o.shieldUntil = Infinity;
+    tank.stunnedUntil = race.field.frame + 3 * TICK_HZ;
+    while (!r!.dronedUntil) tickRace(race);
+    expect(race.field.frame).toBeLessThan(tank.stunnedUntil); // latched on while stunned
+    r!.boostUntil = race.frame + 2 * TICK_HZ;
+    race.radiation.push({ x: tank.x / 256, y: tank.y / 256, from: race.frame, until: race.frame + TICK_HZ });
+    tickRace(race);
+    expect(tank.speedFactor).toBeCloseTo(0.2 * 1.5 * 0.25, 6); // drone × boost × radiation at its centre
+    const { x, y } = tank;
+    while (race.field.frame <= tank.stunnedUntil + TICK_HZ / 2) tickRace(race);
+    expect(tank.speedFactor).toBeCloseTo(0.2, 6);
+    expect(Math.hypot(tank.x - x, tank.y - y)).toBeGreaterThan(0);
+  });
+
+  it('goes for the tank chrono-swapped into its target\'s place', () => {
+    const race = createRace(course({ ...loopCourse(), factories: [[0, 5]] }), ARENA, 2);
+    openJoinWindow(race, { joinSeconds: 1 });
+    say(race, 'a', '!rhino', 'Kane');
+    say(race, 'b', '!rhino', 'Kara');
+    untilPhase(race, 'racing');
+    for (const r of race.racers) { r.botNext = Infinity; r.tank!.stunnedUntil = Infinity; r.droneImmunityUntil = Infinity; }
+    const [near, far] = race.racers;
+    moveTank(race.field, far!.tank!, { x: 26, y: 3, deck: false }); // out of range
+    paid(race, { viewerId: 'v', name: 'Vera', event: 'chronosphere', via: 'redemption', reference: 'v' });
+    tickRace(race);
+    race.queue[0]!.picks = [near!, far!];
+    while (race.frame < race.queue[0]!.lands! - 10) tickRace(race);
+    near!.droneImmunityUntil = far!.droneImmunityUntil = 0;
+    tickRace(race);
+    expect(race.drones.map((d) => d.target)).toEqual([near]);
+    ticks(race, 10);
+    expect(race.drones.map((d) => d.target)).toEqual([far]);
+    for (let i = 0; i < 10 * TICK_HZ && race.drones.length; i++) tickRace(race);
+    expect([near!.dronedUntil, far!.dronedUntil > 0]).toEqual([0, true]);
+  });
+
+  it('a drone from a factory on a cliff drives round by the ramp, never straight down', () => {
+    // Clear ground; a plateau one level up west of x = 12, with the only way down a ramp at (12, 19).
+    const g = grid(Array.from({ length: 20 }, () => '.'.repeat(30)));
+    const level = Array.from({ length: 600 }, (_, i) => (i % 30 < 12 ? 1 : 0)), ramp = new Array(600).fill(0);
+    ramp[19 * 30 + 12] = 1;
+    const cliff = { ...g, level, ramp };
+    const file: CourseFile = { ...loopCourse(), startGrid: START.map(([x, y]) => [x + 12, y]), waypoints: [[25, 3]], laps: [], finish: [27, 10], factories: [[6, 2]] };
+    const race = createRace(loadCourse(file, MAP, cliff), cliff, 1);
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    const [r, ...others] = race.racers;
+    for (const o of others) { o.botNext = Infinity; o.shieldUntil = Infinity; }
+    r!.botNext = Infinity;
+    r!.tank!.stunnedUntil = Infinity;
+    moveTank(race.field, r!.tank!, { x: 12, y: 3, deck: false }); // under the cliff, 4 cells from the factory's middle
+    tickRace(race);
+    let at = race.drones[0]!.at, lowest = 0;
+    while (race.drones.length) {
+      tickRace(race);
+      const d = race.drones[0];
+      if (!d) break;
+      if (d.at !== at) {
+        expect([0, 1, 2, 3, 4, 5, 6, 7].some((face) => { const s = stepTo(cliff, at, face); return s?.x === d.at.x && s.y === d.at.y; })).toBe(true);
+        at = d.at;
+      }
+      lowest = Math.max(lowest, d.y);
+    }
+    expect(lowest).toBeGreaterThan(19);
+    expect(r!.dronedUntil).toBeGreaterThan(0);
+  });
+
+  it('a drone runs down a tank driving away at top speed on the same ground', () => {
+    const open = grid(Array.from({ length: 12 }, () => '.'.repeat(60)));
+    const file: CourseFile = { ...loopCourse(), startGrid: START.map(([x, y]) => [x, y + 1]), waypoints: [[55, 3]], laps: [], finish: [58, 3], factories: [[0, 7]] };
+    const race = createRace(loadCourse(file, MAP, open), open, 1);
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    const [r, ...others] = race.racers as [Racer, ...Racer[]];
+    for (const o of race.racers) o.botNext = Infinity;
+    for (const o of others) o.shieldUntil = Infinity;
+    tickRace(race);
+    expect(race.drones.map((d) => d.target)).toEqual([r]);
+    const { x, y } = race.drones[0]!, from = race.frame;
+    while (race.drones.length) { tickRace(race); expect(r.tank!.speedFactor).toBe(1); }
+    expect(r.dronedUntil).toBeGreaterThan(0);
+    const travelled = Math.hypot(r.tank!.x / 256 - x, r.tank!.y / 256 - y);
+    expect(travelled).toBeGreaterThan(6); // the tank was well on its way east
+    expect(travelled / (race.frame - from)).toBeGreaterThan(24 / 256); // faster than a Rhino's top speed, 24 leptons a frame
+  });
+
+  it('a drone reaching a tank with drone immunity has no effect', () => {
+    const race = held();
+    const [tank, ...others] = race.racers;
+    for (const r of others) r.shieldUntil = Infinity;
+    tickRace(race);
+    tank!.droneImmunityUntil = race.frame + 20 * TICK_HZ; // as a tank chrono-swapped in with its immunity running
+    ticks(race, 3 * TICK_HZ);
+    expect(race.drones).toEqual([]);
+    expect([tank!.dronedUntil, tank!.tank!.speedFactor]).toEqual([0, 1]);
+  });
+
+  it('sets off nothing when race setup switches war factories off', () => {
+    const race = held();
+    race.chaos.delete('warFactory');
+    expect(dronesOut(race, 20)).toEqual([]);
+  });
+});
+
 describeInstall('bundled and release courses', () => {
   it.each(Object.keys(COURSES))('%s loads over its battlefield from the install', async (path) => {
     const file = COURSES[path]!;

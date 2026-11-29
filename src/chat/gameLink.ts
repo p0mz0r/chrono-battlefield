@@ -39,7 +39,7 @@ export interface Snapshot {
 export function snapshot(race: Race, colours: number[]): Snapshot {
   return {
     show: !race.trial, phase: race.phase, countdown: race.phase === 'join' ? secondsLeft(race) : 0, field: race.racers.length,
-    interactions: [...race.enabled], paid: CHAOS.filter((chaos): chaos is PaidEvent => chaos !== 'hype' && race.chaos.has(chaos)), armed: armed(race),
+    interactions: [...race.enabled], paid: CHAOS.filter((chaos): chaos is PaidEvent => chaos in CHEER_PRICES && race.chaos.has(chaos)), armed: armed(race),
     racers: standings(race).flatMap((s, i) => s.viewerId?.startsWith('twitch:')
       ? [{ id: s.viewerId.slice(7), place: i + 1, progress: Math.floor(s.progress * 100), colour: houseCss(colours, s.colour), finished: s.finishTime !== undefined }] : []),
   };

@@ -196,3 +196,28 @@ export function placeObjects(stock: Stock, originX: number, originY: number): Ob
   }
   return out;
 }
+
+/**
+ * A building at rest as one image, as `placeObjects` stacks it: its bib, its base (frame 0) and its overlays on the
+ * base's SHP canvas, in the unit palette as filed. Drawn with that canvas centred on its north cell's tile top plus (30, 0).
+ */
+export function buildingImage(stock: Stock, type: string): ObjectImage {
+  const base = stock.artFile(type);
+  if (!base) throw new Error(`Missing install art: ${type}`);
+  const canvas = ShpFile.parse(stock.need(base)), rgb = stock.palette('unit');
+  const rgba = new Uint8ClampedArray(canvas.cx * canvas.cy * 4), art = stock.artOf(type);
+  const parts = [art?.getString('BibShape'), type, ...BUILDING_PARTS.filter((key) => key !== 'BibShape').map((key) => art?.getString(key))];
+  for (const part of parts) {
+    const file = part && stock.artFile(part);
+    if (!file) continue;
+    const shp = ShpFile.parse(stock.need(file)), frame = part === type ? 0 : Math.min(stock.art.getSection(part)?.getInt('LoopStart') ?? 0, shp.count - 1);
+    const f = shp.frame(frame), h = shp.frameHeader(frame);
+    for (let p = 0; p < f.pixels.length; p++) {
+      const v = f.pixels[p]!, x = h.x + p % f.cx, y = h.y + Math.floor(p / f.cx);
+      if (!v || x >= canvas.cx || y >= canvas.cy) continue;
+      const o = (y * canvas.cx + x) * 4;
+      rgba[o] = rgb[v * 3]!; rgba[o + 1] = rgb[v * 3 + 1]!; rgba[o + 2] = rgb[v * 3 + 2]!; rgba[o + 3] = 255;
+    }
+  }
+  return { width: canvas.cx, height: canvas.cy, rgba };
+}

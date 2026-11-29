@@ -7,12 +7,12 @@ import { connectStreamerBot, type ChatSource } from './chat/streamerBot.js';
 import { connectTwitch } from './chat/twitch.js';
 import { connectGameLink } from './chat/gameLink.js';
 import { twitchSession } from './chat/twitchLogin.js';
-import { floorLevel, LEPTONS_PER_CELL, spotLevel, tankCell, TICK_HZ, type Cell, type Spot } from './movement/index.js';
+import { floorLevel, LEPTONS_PER_CELL, spotLevel, STEPS, tankCell, TICK_HZ, type Cell, type Spot } from './movement/index.js';
 import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load.js';
 import { desolatorFrame } from './assets/rhino.js';
 import { loadSounds } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
-import { loadCourse, mapHash, type CourseFile, type LinePoint } from './race/course.js';
+import { FACTORY_SIZE, loadCourse, mapHash, type CourseFile, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, KIROV, kirovDrops, kirovImpacts, latestEvent, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
@@ -140,7 +140,7 @@ async function main() {
     return offset === undefined ? bytes : bytes.subarray(offset, offset + length!);
   } : readInstall;
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -228,7 +228,21 @@ async function main() {
   world.addChild(missiles, fx);
   const [v3Tex, missileTex, teslaBody, teslaTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret)]);
   const [warpOutTex, warpInTex, fireTex, nukeTex, mushroomTex] = await Promise.all([animTextures(warpOut), animTextures(warpIn), animTextures(fire), animTextures(nuke), animTextures(mushroom)]);
-  const [kirovTex, bombTex, kirovBlastTex, desolatorTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(desolator)]);
+  const [kirovTex, bombTex, kirovBlastTex, desolatorTex, droneTex, factoryTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(desolator), animTextures(drone), blobTexture(warFactory.image)]);
+  // War factories stand among the battlefield's buildings, drawn and sorted as `placeObjects` places a building; the
+  // editor shows its draft's while the course maker moves them.
+  let editorFactories: Cell[] | undefined, shownFactories = '', factorySprites: Sprite[] = [];
+  const drawFactories = (cells: Cell[]) => {
+    if (JSON.stringify(cells) === shownFactories) return;
+    shownFactories = JSON.stringify(cells);
+    for (const old of factorySprites) old.destroy();
+    factorySprites = cells.map(({ x, y }) => {
+      const sprite = new Sprite(factoryTex), p = toScreen(x, y, level(x, y));
+      sprite.position.set(p.x - Math.floor(warFactory.width / 2), p.y - Math.floor(warFactory.height / 2));
+      sprite.zIndex = (x + y + FACTORY_SIZE[0] + FACTORY_SIZE[1]) * 15;
+      return things.addChild(sprite);
+    });
+  };
   /** The Kirov's heading frame, towards its target until that is under it, so it doesn't spin there. */
   let kirovFrame = 0;
   const KIROV_UP = 110;
@@ -413,7 +427,9 @@ async function main() {
       const ang = facingAngle(f), [px, py, pz] = rhinos[0]!.pivot;
       const tp = projectModelPoint(...rampTilt(tilt, px * Math.cos(ang) - py * Math.sin(ang), px * Math.sin(ang) + py * Math.cos(ang), pz));
       turret.position.set(tp.sx, tp.sy);
-      view.position.set(p.x, p.y - hop);
+      // A terror drone inside rattles its tank, as a droned vehicle shakes in RA2.
+      const rattle = r.dronedUntil > race.frame ? 1.5 : 0;
+      view.position.set(p.x + (Math.random() - 0.5) * 2 * rattle, p.y - hop + (Math.random() - 0.5) * 2 * rattle);
       shadow.position.set(p.x + shadowAt.x, p.y + shadowAt.y); // stays on the ground under a thrown tank
       view.zIndex = (fx + fy + 1) * 15 + (on.deck ? 60 : 0);
       v.hide({ x: world.position.x, y: world.position.y, scale: world.scale.x }, p.x, p.y - hop, on, lvl);
@@ -514,6 +530,13 @@ async function main() {
       missiles.ellipse(p.x, p.y, 10, 5).fill({ color: 0x000000, alpha: 0.3 * d.alpha });
       put(desolatorTex[desolatorFrame((now - d.lands) / TICK_HZ, d.facing)]!, p.x, p.y).alpha = d.alpha;
     }
+    drawFactories(editorFactories ?? race.course.factories);
+    // Terror drones scuttle to their tanks, walking their SHP's 6 frames a facing; `dron.shp`'s facings run anticlockwise on screen from straight up.
+    for (const d of race.drones) {
+      const { x: sx, y: sy } = STEPS[d.facing]!, facing = (8 - Math.round(Math.atan2(sx - sy, -(sx + sy) / 2) / (Math.PI / 4)) % 8) % 8;
+      const p = toScreen(d.x, d.y, floorLevel(grid, d.x, d.y));
+      put(droneTex[facing * 6 + Math.floor(now * ANIM_FPS / TICK_HZ) % 6]!, p.x, p.y);
+    }
     const V3_STEP = 12 / (1.5 * TICK_HZ);
     for (const r of race.v3s) {
       const x = r.x + r.dx * V3_STEP * a, y = r.y + r.dy * V3_STEP * a;
@@ -586,7 +609,7 @@ async function main() {
   const loadMs = Math.round(performance.now() - started);
   document.body.dataset.load = `${loadMs},${cached ? 'cached' : 'imported'}`;
   status.textContent = `${course.file.name} on ${mapPath} (${map.theater}, ${cached ? 'from cache' : 'imported'} in ${loadMs} ms), ideal line ${course.length.toFixed(0)} cells. G: passability and ideal line.`;
-  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race);
+  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; });
   else {
     lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
       (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }));
