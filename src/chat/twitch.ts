@@ -34,11 +34,12 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   account.loggedOut.add(() => { up = false; stop(); });
   const { login, refresh, close: closeLogin } = account, broadcaster_id = login.userId;
 
-  const api = async (method: string, path: string, query: Record<string, string> | string[][], body?: unknown, retried = false): Promise<any> => {
+  /** A Helix request; `keepalive` lets it outlive the page, so it skips the 401 retry it couldn't wait for. */
+  const api = async (method: string, path: string, query: Record<string, string> | string[][], body?: unknown, { retried = false, keepalive = false } = {}): Promise<any> => {
     const reply = await fetch(`${HELIX}/${path}?${new URLSearchParams(query)}`, {
-      method, headers: { Authorization: `Bearer ${login.access}`, 'Client-Id': TWITCH_CLIENT_ID, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+      method, keepalive, headers: { Authorization: `Bearer ${login.access}`, 'Client-Id': TWITCH_CLIENT_ID, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (reply.status === 401 && !retried) return refresh().then(() => api(method, path, query, body, true));
+    if (reply.status === 401 && !retried) return refresh().then(() => api(method, path, query, body, { retried: true }));
     if (!reply.ok) throw new HelixError(reply.status);
     return reply.status === 204 ? undefined : (await reply.json()).data; // a delete answers with no body
   };
@@ -64,8 +65,29 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
     }
     localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
   };
-  // Subscribing to redemptions waits for this, so none of a retired reward's comes in while it is being refunded.
-  const ready = account.validated.then(ensureRewards).catch(() => {}); // a network failure leaves them for the next load
+
+  /** Whether Twitch shows each reward, as far as the game knows; missing when unknown or a change failed. */
+  const shown: Partial<Record<PaidEvent, boolean>> = {};
+  let shownFor: string | undefined;
+  /**
+   * Viewers see the game's rewards only while a real race runs, and never one switched off in setup (#227). Checked
+   * on each phase change, so a change Twitch failed is tried again on the next one. Disabling leaves redemptions
+   * already waiting; the race-end refund settles those.
+   */
+  const showRewards = (keepalive = false) => {
+    const on = (event: PaidEvent) => !keepalive && race.phase === 'racing' && !race.trial && race.chaos.has(event);
+    return Promise.all((Object.keys(rewards) as PaidEvent[]).filter((event) => rewards[event] && shown[event] !== on(event)).map((event) => {
+      const enabled = shown[event] = on(event);
+      return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, { is_enabled: enabled }, { keepalive }).catch(() => { delete shown[event]; });
+    }));
+  };
+  // Subscribing to redemptions waits for this, so none of a retired reward's comes in while it is being refunded. A
+  // network failure leaves them for the next load. Hidden on start too, in case a crash left them showing.
+  let rewardsKnown = false;
+  const ready = account.validated.then(() => ensureRewards().catch(() => {})).then(() => { rewardsKnown = true; shownFor = race.phase + race.trial; return showRewards(); }).catch(() => {});
+  // ponytail: best effort; a crash or a dropped request leaves them showing until the next start.
+  const hide = () => showRewards(true);
+  globalThis.addEventListener?.('pagehide', hide);
 
   /** Unsettled redemptions: ID to its reward's ID, which the status update needs. */
   const { held: pending, save } = heldRedemptions<string>(race, PENDING_KEY);
@@ -132,6 +154,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
 
   // Settlements stay in the race while offline and go out once back.
   const drain = setInterval(() => {
+    if (rewardsKnown && shownFor !== race.phase + race.trial) { shownFor = race.phase + race.trial; showRewards(); }
     if (!up) return;
     for (const settlement of race.settlements.splice(0)) {
       const { reference, outcome } = settlement, reward_id = pending.get(reference);
@@ -150,7 +173,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
     }
   }, 250);
 
-  function stop() { closed = true; clearTimeout(retry); clearInterval(drain); closeLogin(); socket?.close(); }
+  function stop() { closed = true; globalThis.removeEventListener?.('pagehide', hide); clearTimeout(retry); clearInterval(drain); closeLogin(); socket?.close(); }
 
   connect();
   return { online: () => up && !opened ? undefined : up, close: stop };

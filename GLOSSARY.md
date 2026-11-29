@@ -211,7 +211,7 @@ The operator's one login to their Twitch channel, made off stream in setup, whic
 _Avoid_: Token, auth, account link
 
 **Redemption**:
-A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, never a paid event, and not held to the viewer cooldown. The game has no rewards yet; redemptions of the Kirov, Desolator and Chronosphere rewards it had before paid events became cheers only are refunded.
+A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, never a paid event, and not held to the viewer cooldown. The game has no rewards yet; redemptions of the Kirov, Desolator and Chronosphere rewards it had before paid events became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
 _Avoid_: Reward, purchase, chat command
 
 **Settlement**:

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CellGrid } from '../movement/index.js';
 import { loadCourse, mapHash } from '../race/course.js';
-import { createRace, eventChips, openJoinWindow, REWARDS as GAME_REWARDS, type Race } from '../race/race.js';
+import { createRace, endRace, eventChips, openJoinWindow, REWARDS as GAME_REWARDS, type Race } from '../race/race.js';
 import { connectTwitch } from './twitch.js';
 import { loginTwitch, logoutTwitch, twitchSession } from './twitchLogin.js';
 
@@ -31,12 +31,12 @@ const last = () => FakeSocket.all.at(-1)!;
 type Reply = { status?: number; body?: unknown };
 /** Stands in for id.twitch.tv and api.twitch.tv: answers by method and path, records every request. */
 class FakeTwitch {
-  calls: { method: string; url: URL; headers: Record<string, string>; body: string }[] = [];
+  calls: { method: string; url: URL; headers: Record<string, string>; body: string; keepalive?: boolean }[] = [];
   routes = new Map<string, (req: { url: URL; body: string; headers: Record<string, string> }) => Reply>();
   on(route: string, reply: (req: { url: URL; body: string; headers: Record<string, string> }) => Reply) { this.routes.set(route, reply); return this; }
-  fetch = async (input: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
+  fetch = async (input: string, init: { method?: string; headers?: Record<string, string>; body?: string; keepalive?: boolean } = {}) => {
     const url = new URL(input), method = init.method ?? 'GET', headers = init.headers ?? {}, body = init.body ?? '';
-    this.calls.push({ method, url, headers, body });
+    this.calls.push({ method, url, headers, body, keepalive: init.keepalive });
     const route = this.routes.get(`${method} ${url.origin}${url.pathname}`);
     const { status = 200, body: reply = {} } = route ? route({ url, body, headers }) : { status: 404 };
     return { ok: status < 300, status, json: async () => reply };
@@ -138,6 +138,7 @@ describe('Shared Twitch login', () => {
 const HELIX = 'https://api.twitch.tv/helix', REWARDS = `GET ${HELIX}/channel_points/custom_rewards`, CREATE = `POST ${HELIX}/channel_points/custom_rewards`;
 const SUBSCRIBE = `POST ${HELIX}/eventsub/subscriptions`, SETTLE = `PATCH ${HELIX}/channel_points/custom_rewards/redemptions`;
 const WAITING = `GET ${HELIX}/channel_points/custom_rewards/redemptions`, DELETE = `DELETE ${HELIX}/channel_points/custom_rewards`;
+const UPDATE = `PATCH ${HELIX}/channel_points/custom_rewards`;
 const LOGGED_IN = { access: 'acc-1', refresh: 'ref-1', userId: '42', login: 'p0mz0r' };
 
 /** Twitch with the streamer logged in and none of the game's rewards made yet. */
@@ -147,7 +148,8 @@ function liveTwitch() {
     .on(REWARDS, () => ({ body: { data: [] } }))
     .on(CREATE, ({ body }) => ({ body: { data: [{ id: `rew-${++made}`, title: JSON.parse(body).title }] } }))
     .on(SUBSCRIBE, () => ({ status: 202, body: { data: [{}] } }))
-    .on(SETTLE, () => ({ body: { data: [{}] } }));
+    .on(SETTLE, () => ({ body: { data: [{}] } }))
+    .on(UPDATE, () => ({ body: { data: [{}] } }));
 }
 
 describe('Twitch direct chat source', () => {
@@ -208,9 +210,9 @@ describe('Twitch direct chat source', () => {
     await vi.advanceTimersByTimeAsync(0);
     const calls = twitch.calls.slice(from).filter((c) => c.url.pathname.includes('/channel_points/') || c.url.pathname.includes('/eventsub/'));
     expect(calls.map((c) => `${c.method} ${c.url.searchParams.get('reward_id') ?? c.url.searchParams.get('id') ?? ''} ${c.url.searchParams.getAll('id').length || ''}`.trim())).toEqual([
-      'GET', 'GET old-1', 'PATCH old-1 50', 'GET old-1', 'PATCH old-1 10', 'GET old-1', 'DELETE old-1 1', 'GET old-2', 'DELETE old-2 1', 'POST', 'POST', 'POST',
+      'GET', 'GET old-1', 'PATCH old-1 50', 'GET old-1', 'PATCH old-1 10', 'GET old-1', 'DELETE old-1 1', 'GET old-2', 'DELETE old-2 1', 'PATCH rew-1 1', 'PATCH rew-2 1', 'POST', 'POST', 'POST',
     ]);
-    expect(calls.filter((c) => c.method === 'PATCH').every((c) => JSON.parse(c.body).status === 'CANCELED')).toBe(true);
+    expect(calls.filter((c) => `${c.method} ${c.url.origin}${c.url.pathname}` === SETTLE).every((c) => JSON.parse(c.body).status === 'CANCELED')).toBe(true);
     // Once none are left, it does nothing.
     twitch.on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Test Kirov' }] } }));
     source.close();
@@ -376,6 +378,63 @@ describe('Twitch direct chat source', () => {
     const from = twitch.calls.length;
     await connect();
     expect(twitch.calls.slice(from).map((c) => `${c.method} ${c.url.origin}${c.url.pathname}`)).toEqual([VALIDATE, TOKEN]);
+  });
+
+  /** The race loop isn't running here, so the race moves on by hand: through the join window and countdown to racing. */
+  const startRace = async () => {
+    openJoinWindow(race);
+    race.phase = 'countdown';
+    await vi.advanceTimersByTimeAsync(300);
+    race.phase = 'racing';
+    await vi.advanceTimersByTimeAsync(300);
+  };
+
+  it('shows its rewards only while a real race runs, and the ones switched off never', async () => {
+    const shown = (from: number) => twitch.sent(UPDATE).slice(from).map((c) => [c.url.searchParams.get('broadcaster_id'), c.url.searchParams.get('id'), JSON.parse(c.body).is_enabled]);
+    // Hidden on start, before the redemptions subscription.
+    expect(shown(0)).toEqual([['42', 'rew-1', false], ['42', 'rew-2', false]]);
+    race.chaos.delete('desolator');
+    let from = twitch.sent(UPDATE).length;
+    await startRace();
+    expect(shown(from)).toEqual([['42', 'rew-1', true]]);
+    from = twitch.sent(UPDATE).length;
+    endRace(race);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shown(from)).toEqual([['42', 'rew-1', false]]);
+    // A trial race spends no reward, so it shows none.
+    from = twitch.sent(UPDATE).length;
+    openJoinWindow(race);
+    race.trial = true;
+    race.phase = 'racing';
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shown(from)).toEqual([]);
+    endRace(race);
+  });
+
+  it('tries hiding a reward again on the next phase change when Twitch was down', async () => {
+    let down = false;
+    twitch.on(UPDATE, () => down ? { status: 503 } : { body: { data: [{}] } });
+    const from = twitch.sent(UPDATE).length;
+    await startRace();
+    down = true;
+    endRace(race);
+    await vi.advanceTimersByTimeAsync(300);
+    down = false;
+    await vi.advanceTimersByTimeAsync(300);
+    openJoinWindow(race);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(twitch.sent(UPDATE).slice(from).map((c) => JSON.parse(c.body).is_enabled)).toEqual([true, true, false, false, false, false]);
+  });
+
+  it('hides its shown rewards as the page closes, in requests that outlive it', async () => {
+    let hide: (() => void) | undefined;
+    vi.stubGlobal('addEventListener', (type: string, listener: () => void) => { if (type === 'pagehide') hide = listener; });
+    source.close();
+    await connect();
+    await startRace();
+    const from = twitch.sent(UPDATE).length;
+    hide!();
+    expect(twitch.sent(UPDATE).slice(from).map((c) => [c.url.searchParams.get('id'), JSON.parse(c.body).is_enabled, c.keepalive])).toEqual([['rew-1', false, true], ['rew-2', false, true]]);
   });
 
   it('logs out and shows offline when the refresh token is no longer good', async () => {

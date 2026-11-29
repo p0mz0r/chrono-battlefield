@@ -14,7 +14,7 @@ export const REWARDS_KEY = 'rhino-twitch-rewards';
 const VALIDATE_EVERY = 60 * 60_000;
 
 /** The part of `fetch` the login uses, so tests can stand in for Twitch. */
-export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
+export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; keepalive?: boolean }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
 export interface Login { access: string; refresh: string; userId: string; login: string }
 
 /** Twitch answered, but not OK. */
