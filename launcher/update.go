@@ -47,6 +47,7 @@ func newer(tag, current string) bool {
 }
 
 // The most lines of notes in the update box: MessageBoxW can't scroll.
+// ponytail: counts lines, not how MessageBoxW wraps them; a TaskDialog with an expandable section if notes outgrow it.
 const maxNoteLines = 15
 
 // releaseNotes returns what's new since current, from tag's RELEASE-NOTES.txt (every version, newest first, each

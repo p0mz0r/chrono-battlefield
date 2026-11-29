@@ -156,8 +156,8 @@ func TestLongReleaseNotesAreCutWithALink(t *testing.T) {
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(notes)) }))
 	defer gh.Close()
 	lines := strings.Split(releaseNotes(gh.URL+"/releases", "v0.2.0", "0.1.0"), "\n")
-	if len(lines) != maxNoteLines+1 || lines[len(lines)-1] != "…and more: "+gh.URL+"/releases/tag/v0.2.0" {
-		t.Errorf("%d lines, last %q; want %d lines and the release link", len(lines), lines[len(lines)-1], maxNoteLines+1)
+	if len(lines) != 16 || lines[len(lines)-1] != "…and more: "+gh.URL+"/releases/tag/v0.2.0" {
+		t.Errorf("%d lines, last %q; want 15 lines and the release link", len(lines), lines[len(lines)-1])
 	}
 }
 

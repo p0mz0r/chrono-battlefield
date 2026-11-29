@@ -23,4 +23,5 @@ release page show these sections.
 - **On stream:** standings, an interaction feed naming who did what, the latest chat lines, the command list with cheer prices, and the command board in the join window, grouped by who can use each command.
 - **Keys:** C switches the camera between Overview (drag to pan, wheel to zoom) and Director, where 1–9 and 0 cut to a place. − and + step the game volume, shown on a volume indicator.
 - **Chat:** Twitch direct, or Streamer.bot with its settle action and import string. One shared Twitch login, with Log out of Twitch.
+- **Twitch extension** (not live on Twitch yet): a setup step to switch it on, with the overlay slot check.
 - Each race's seed goes to a log in `%LOCALAPPDATA%\Rhino Race`, for bug reports.

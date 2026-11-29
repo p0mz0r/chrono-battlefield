@@ -26,6 +26,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: grep -q . release/release-body.md || { echo "RELEASE-NOTES.md's '## ${GITHUB_REF_NAME#v}' is empty"; exit 1; }
+        shell: bash
       - run: gh release create "$GITHUB_REF_NAME" release/rhino-race-*.zip release/rhino-race.exe release/SHA256SUMS.txt release/RELEASE-NOTES.txt --title "Rhino Race ${GITHUB_REF_NAME#v}" --notes-file release/release-body.md
         shell: bash
         env:
