@@ -25,9 +25,9 @@ import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
 // `?course=<file name without .json>`, `?seed=N` (race seed), `?zoom=N` (fixed zoom, following the leading tank), `?cell=x,y` (centre
 // there). Dev only: `?grid=1` or `G` (passability, ideal line, waypoints), `?fast=N` runs N× game speed, and the
 // test-chat panel's URL shortcuts (race/devPanel.ts).
-const splash = document.getElementById('splash')!;
+const splash = document.getElementById('splash')!, splashLine = splash.querySelector('p')!;
 /** The splash's progress line; an error stays on the splash, in red. */
-const progress = (text: string, error = false) => { const line = splash.querySelector('p')!; line.textContent = text; line.classList.toggle('error', error); };
+const progress = (text: string, error = false) => { splashLine.textContent = text; splashLine.classList.toggle('error', error); };
 const hud = document.getElementById('hud')!;
 const params = new URLSearchParams(location.search);
 const cellParam = (name: string): Cell | undefined => {
