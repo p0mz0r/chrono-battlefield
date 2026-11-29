@@ -6,6 +6,8 @@ release page show these sections.
 
 ## Unreleased
 
+- **Splash screen:** the game starts on the Rhino Race logo with a progress line under it, which fades into the battlefield once it is drawn; startup errors show on it too.
+
 ## 0.2.0
 
 - **Updates:** `rhino-race.exe` offers a newer release as it starts, says what's new in it, and updates itself with your setup kept. Coming from 0.1.0, download this release by hand once.

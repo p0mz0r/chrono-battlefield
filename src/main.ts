@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import type { CellGrid } from './battlefield/grid.js';
 import { openInstall, readInstall } from './install/read.js';
 import { bindSetupKey, chatSource, extensionOn, extensionSeen, lendToSetup, offerRewards, setupDone, showChat, showSetup, watchChat, watchGameLink } from './install/setup.js';
@@ -25,7 +25,9 @@ import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
 // `?course=<file name without .json>`, `?seed=N` (race seed), `?zoom=N` (fixed zoom, following the leading tank), `?cell=x,y` (centre
 // there). Dev only: `?grid=1` or `G` (passability, ideal line, waypoints), `?fast=N` runs N× game speed, and the
 // test-chat panel's URL shortcuts (race/devPanel.ts).
-const status = document.getElementById('status')!;
+const splash = document.getElementById('splash')!;
+/** The splash's progress line; an error stays on the splash, in red. */
+const progress = (text: string, error = false) => { const line = splash.querySelector('p')!; line.textContent = text; line.classList.toggle('error', error); };
 const hud = document.getElementById('hud')!;
 const params = new URLSearchParams(location.search);
 const cellParam = (name: string): Cell | undefined => {
@@ -110,13 +112,14 @@ async function main() {
   if (!import.meta.env.DEV) new EventSource('/__alive');
   let live: Race | undefined; // setup stays off stream while a race runs
   bindSetupKey(() => !live || ['idle', 'results', 'cancelled'].includes(live.phase));
+  progress('Reading the install…');
   const problems = await openInstall();
   if (problems.length) {
-    status.textContent = 'RA2 + YR install not found';
-    status.style.display = 'block';
+    progress('RA2 + YR install not found', true);
     showSetup(problems);
     return;
   }
+  progress('Loading courses…');
   const savedCourse = readChoices().course;
   const courseName = params.get('course') ?? (savedCourse && savedCourse !== 'random' ? savedCourse : undefined), edit = import.meta.env.DEV && params.get('edit') === '1';
   // Bundled courses, then those the operator imported (race setup > Import courses), by id.
@@ -141,6 +144,7 @@ async function main() {
     const bytes = embedded ?? new Uint8Array(await response!.arrayBuffer());
     return offset === undefined ? bytes : bytes.subarray(offset, offset + length!);
   } : readInstall;
+  progress('Loading the battlefield…');
   const started = performance.now();
   const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
@@ -657,7 +661,6 @@ async function main() {
 
   const loadMs = Math.round(performance.now() - started);
   document.body.dataset.load = `${loadMs},${cached ? 'cached' : 'imported'}`;
-  status.textContent = `${course.file.name} on ${mapPath} (${map.theater}, ${cached ? 'from cache' : 'imported'} in ${loadMs} ms), ideal line ${course.length.toFixed(0)} cells. G: passability and ideal line.`;
   if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; });
   else {
     lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
@@ -695,13 +698,16 @@ async function main() {
     if (!setupDone()) showSetup();
     else if (opensOnExtension({ source: chatSource(), setupDone: true, extensionSeen: extensionSeen() })) showSetup([], 'extension');
   }
+  // Fades once the battlefield's first frame is drawn (UTILITY runs after the render, at LOW).
+  app.ticker.addOnce(() => {
+    splash.classList.add('gone');
+    splash.addEventListener('transitionend', () => splash.remove(), { once: true });
+  }, undefined, UPDATE_PRIORITY.UTILITY);
   document.body.dataset.ready = String(terrain.missing === 0);
 }
 
 main().catch((err: unknown) => {
-  status.textContent = String(err);
-  status.style.display = 'block';
-  status.style.color = '#f66';
+  progress(String(err), true);
   document.body.dataset.ready = 'error';
   if (/^Missing install file/.test(String((err as Error)?.message))) showSetup([(err as Error).message]);
 });

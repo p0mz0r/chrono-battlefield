@@ -3,11 +3,16 @@
 <head>
 <meta charset="utf-8">
 <title>Rhino Race</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/docs/brand/final/favicon.ico">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
   #hud { display: none; }
-  #status { display: none; }
+  /* Startup splash (#163): the lockup over the game's black, a progress line under it; on stream, it doubles as a starting card. */
+  #splash { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; background: #000; transition: opacity .6s; }
+  #splash.gone { opacity: 0; pointer-events: none; }
+  #splash img { width: min(70vw, 110vh); }
+  #splash p { margin: 0; color: #aeb9c6; font: 900 clamp(16px, 2.4vh, 30px) 'Barlow Condensed', sans-serif; letter-spacing: .12em; text-transform: uppercase; text-align: center; }
+  #splash p.error { color: #ff6b6b; }
   #stream-view { position: fixed; inset: 0; pointer-events: none; color: #fff; font: 600 18px/1.3 'Segoe UI', sans-serif; text-shadow: 0 2px 3px #000; --left-width: 360px; }
   .left { position: absolute; top: 24px; left: 24px; bottom: 90px; width: var(--left-width); display: flex; flex-direction: column; gap: 16px; }
   .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; font-size: 15px; font-weight: 400; mask-image: linear-gradient(transparent, #000 60px); }
@@ -68,7 +73,7 @@
 </style>
 </head>
 <body>
-<pre id="status">loading…</pre>
+<div id="splash"><img src="/docs/brand/final/logo-dark.png" alt="Rhino Race: Chrono Battlefield"><p>Starting…</p></div>
 <pre id="hud"></pre>
 <script type="module" src="/src/main.ts"></script>
 </body>
