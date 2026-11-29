@@ -226,8 +226,9 @@ async function main() {
   });
   // Interaction art over the battlefield: rockets, Tesla tanks, their effects.
   // ponytail: drawn above every object, not depth-sorted; #45 does proper sorting.
-  const missiles = new Graphics(), fx = new Container();
-  world.addChild(missiles, fx);
+  // The Magnetron's beam lights the ground it crosses, so it adds onto what is under it.
+  const missiles = new Graphics(), fx = new Container(), beams = new Graphics({ blendMode: 'add' });
+  world.addChild(missiles, fx, beams);
   const [v3Tex, missileTex, teslaBody, teslaTurret, magnetronBody, magnetronTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret), frameTextures(magnetron.body), frameTextures(magnetron.turret)]);
   const [warpOutTex, warpInTex, fireTex, nukeTex, mushroomTex] = await Promise.all([animTextures(warpOut), animTextures(warpIn), animTextures(fire), animTextures(nuke), animTextures(mushroom)]);
   const [kirovTex, bombTex, kirovBlastTex, desolatorTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(desolator)]);
@@ -255,18 +256,22 @@ async function main() {
   /** Tesla strikes that went off (for the discharge). */
   const zaps: { x: number; y: number; at: number }[] = [];
   let charging = new Set<Race['teslas'][number]>();
-  /** The Magnetron's beam from its emitter to the tank it holds: a few wavering purple strands round a white core. */
+  /**
+   * The Magnetron's beam from its emitter to the tank it holds, as YR draws it (docs/research/magnetron-beam.md): a flat
+   * band of light, MagnaBeamColor's pale pink at the Magnetron cooling to blue-violet at the tank, brightest down its middle.
+   */
   const magneticBeam = (x0: number, y0: number, x1: number, y1: number, now: number, alpha: number) => {
-    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
-    for (const [k, color, width] of [[0, 0xffffff, 2], [1, 0xb08cff, 3], [2, 0x7a5cff, 2], [3, 0xd0b8ff, 1]] as const) {
-      missiles.moveTo(x0, y0);
-      for (let i = 1; i <= 12; i++) {
-        const s = i / 12, wave = k ? Math.sin(s * Math.PI) * (4 + 3 * k) * Math.sin(now * 0.6 + s * 9 + k * 2.1) : 0;
-        missiles.lineTo(x0 + dx * s + nx * wave, y0 + dy * s + ny * wave);
+    const SEGMENTS = 16, pink = [255, 200, 255], blue = [70, 50, 255];
+    for (let i = 0; i < SEGMENTS; i++) {
+      const s = i / SEGMENTS, t = (i + 1) / SEGMENTS, mix = (s + t) / 2;
+      const color = pink.reduce((c, v, k) => c << 8 | Math.round(v + (blue[k]! - v) * mix), 0);
+      // A faint shimmer running from the tank to the Magnetron.
+      const shimmer = 0.85 + 0.15 * Math.sin(now * 0.5 + mix * 12);
+      const from = { x: x0 + (x1 - x0) * s, y: y0 + (y1 - y0) * s }, to = { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t };
+      for (const [width, strength] of [[12, 0.16], [7, 0.22], [3, 0.3]] as const) {
+        beams.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ color, width, alpha: alpha * strength * shimmer, cap: 'round' });
       }
-      missiles.stroke({ color, width, alpha: alpha * (k ? 0.7 : 0.9) });
     }
-    missiles.circle(x1, y1, 10 + 2 * Math.sin(now * 0.8)).fill({ color: 0xb08cff, alpha: 0.25 * alpha });
   };
   const ring = (x: number, y: number, z: number, cells: number) => {
     const p = toScreen(x, y, z);
@@ -391,7 +396,7 @@ async function main() {
     const ordered = standings(race), now = race.frame + a, playing = playingEvent(race);
     // The Magnetron playing or last landed: the frame its turn came, and the frame it let go (Infinity while it holds).
     const magnetronTurn = latestEvent(race)?.event === 'magnetron' ? latestEvent(race) : undefined;
-    const beamOn = magnetronTurn && magnetronTurn.lands! - BIG_EVENTS.magnetron.buildUp * TICK_HZ, letGo = magnetronTurn === playing ? Infinity : magnetronTurn?.lands;
+    const beamOn = magnetronTurn && magnetronTurn.lands! - BIG_EVENTS.magnetron.buildUp * TICK_HZ, letGo = !magnetronTurn ? undefined : magnetronTurn === playing ? Infinity : magnetronTurn.lands;
     for (const r of race.racers) {
       const tank = r.tank;
       if (!tank) continue;
@@ -488,6 +493,7 @@ async function main() {
       for (const { x, y } of spots) targetRing.ellipse(x, y, 32 + 6 * pulse, 16 + 3 * pulse).stroke({ color: 0xff2020, width: 4, alpha: 0.5 + 0.5 * pulse });
     }
     missiles.clear();
+    beams.clear();
     fxUsed = 0;
     for (const m of race.missiles) {
       const t = m.target.tank!, tx = t.x / LEPTONS_PER_CELL, ty = t.y / LEPTONS_PER_CELL;
