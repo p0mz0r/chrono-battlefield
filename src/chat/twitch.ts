@@ -71,17 +71,23 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   /** The phase the rewards were last checked for, trial or not. */
   let checkedFor: string | undefined;
   const phaseKey = () => race.phase + race.trial;
+  /** When to try again after Twitch failed a change, and the wait after that one: doubling while it keeps failing. */
+  let retryAt = Infinity, retryWait = RETRY.first;
   /**
    * Viewers see the game's rewards only while a real race runs, and never one switched off in race setup (#227). Checked
-   * on each phase change, so a change Twitch failed is tried again on the next one. Disabling leaves redemptions
+   * on each phase change, and a change Twitch failed is tried again after a growing wait. Disabling leaves redemptions
    * already waiting; the race-end refund settles those.
    */
   const showRewards = (keepalive = false) => {
     const on = (event: PaidEvent) => !keepalive && race.phase === 'racing' && !race.trial && race.chaos.has(event);
     return Promise.all((Object.keys(rewards) as PaidEvent[]).filter((event) => rewards[event] && shown[event] !== on(event)).map((event) => {
       const enabled = shown[event] = on(event);
-      return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, { is_enabled: enabled }, { keepalive }).catch(() => { delete shown[event]; });
-    }));
+      return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, { is_enabled: enabled }, { keepalive }).then(() => true, () => { delete shown[event]; return false; });
+    })).then((done) => {
+      if (done.every(Boolean)) { retryWait = RETRY.first; return; }
+      retryAt = Date.now() + retryWait * 1000;
+      retryWait = Math.min(retryWait * 2, RETRY.longest);
+    });
   };
   // Subscribing to redemptions waits for this, so none of a retired reward's comes in while it is being refunded. A
   // network failure leaves them for the next load. Hidden on start too, in case a crash left them showing.
@@ -157,7 +163,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
 
   // Settlements stay in the race while offline and go out once back.
   const drain = setInterval(() => {
-    if (rewardsKnown && checkedFor !== phaseKey()) { checkedFor = phaseKey(); showRewards(); }
+    if (rewardsKnown && (checkedFor !== phaseKey() || Date.now() >= retryAt)) { checkedFor = phaseKey(); retryAt = Infinity; showRewards(); }
     if (!up) return;
     for (const settlement of race.settlements.splice(0)) {
       const { reference, outcome } = settlement, reward_id = pending.get(reference);

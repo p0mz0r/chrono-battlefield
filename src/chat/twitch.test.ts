@@ -411,19 +411,26 @@ describe('Twitch direct chat source', () => {
     endRace(race);
   });
 
-  it('tries hiding a reward again on the next phase change when Twitch was down', async () => {
+  it('tries hiding a reward again while Twitch is down, waiting longer each time', async () => {
     let down = false;
     twitch.on(UPDATE, () => down ? { status: 503 } : { body: { data: [{}] } });
-    const from = twitch.sent(UPDATE).length;
+    const from = twitch.sent(UPDATE).length, sent = () => twitch.sent(UPDATE).slice(from).map((c) => JSON.parse(c.body).is_enabled);
     await startRace();
     down = true;
     endRace(race);
     await vi.advanceTimersByTimeAsync(300);
+    expect(sent()).toEqual([true, true, false, false]);
+    // No phase change: tried again after 1 s, then 2 s.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent()).toHaveLength(6);
     down = false;
-    await vi.advanceTimersByTimeAsync(300);
-    openJoinWindow(race);
-    await vi.advanceTimersByTimeAsync(300);
-    expect(twitch.sent(UPDATE).slice(from).map((c) => JSON.parse(c.body).is_enabled)).toEqual([true, true, false, false, false, false]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent()).toHaveLength(6);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent()).toEqual([true, true, false, false, false, false, false, false]);
+    // Hidden now: nothing more to send.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent()).toHaveLength(8);
   });
 
   it('hides its shown rewards as the page or the source closes, in requests that outlive the page', async () => {
