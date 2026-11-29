@@ -63,3 +63,14 @@ writeFileSync(join('release', zip), Buffer.concat([...local, dir, end]));
 // sha256sum format, so `sha256sum -c SHA256SUMS.txt` (or Get-FileHash by eye) checks a download.
 writeFileSync('release/SHA256SUMS.txt', [zip, 'rhino-race.exe'].map((f) => `${createHash('sha256').update(readFileSync(join('release', f))).digest('hex')}  ${f}\n`).join(''));
 console.log(`release/${zip}: ${files.length} entries, ${releaseCourses.length} release courses`);
+
+// RELEASE-NOTES.md becomes release/RELEASE-NOTES.txt, every version newest first under "Version X.Y.Z" lines (an
+// asset the update box reads, ADR 0010), and release/release-body.md, this version's section for the release page.
+// Unreleased counts as this version until the release step renames it (#231).
+const sections = [...readFileSync('RELEASE-NOTES.md', 'utf8').replace(/\r/g, '').matchAll(/^## (.+)\n([^]*?)(?=^## |(?![^]))/gm)]
+  .map(([, name, body]) => [name.trim(), body.trim()]);
+const named = sections.some(([name]) => name === version);
+const notes = sections.flatMap(([name, body]) => name !== 'Unreleased' ? [[name, body]] : named ? [] : [[version, body]]).filter(([, body]) => body);
+const plain = (md) => md.replace(/\*\*(.+?)\*\*|`(.+?)`/g, '$1$2').replace(/\[(.+?)\]\((.+?)\)/g, '$1 ($2)');
+writeFileSync('release/RELEASE-NOTES.txt', `RHINO RACE RELEASE NOTES\n\n${notes.map(([name, body]) => `Version ${name}\n${plain(body)}`).join('\n\n')}\n`.replace(/\n/g, '\r\n'));
+writeFileSync('release/release-body.md', `${notes.find(([name]) => name === version)?.[1] ?? ''}\n`);
