@@ -6,7 +6,7 @@ release page show these sections.
 
 ## Unreleased
 
-- **Splash screen:** the game starts on the Rhino Race logo with a progress line under it, which fades into the battlefield once it is drawn; startup errors show on it too.
+- **Logo:** the game starts on a splash with the Rhino Race logo and a progress line, which fades into the battlefield once it is drawn; startup errors show on it too. On stream, the logo sits at the top centre (a big-event banner takes its place while it plays), and its icon leads the standings, big-event banners and results.
 
 ## 0.2.0
 
