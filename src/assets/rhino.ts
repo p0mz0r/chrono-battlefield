@@ -10,6 +10,8 @@ export const RHINO_FOOTPRINT_PX = 54;
 export const ROCKET_FOOTPRINT_PX = 30;
 /** On-screen Kirov airship and Kirov bomb length in px (eyeballed). */
 export const KIROV_FOOTPRINT_PX = 140, BOMB_FOOTPRINT_PX = 16;
+/** On-screen Magnetron hull width in px: bigger than a Rhino, so the big event reads on stream. */
+export const MAGNETRON_FOOTPRINT_PX = 80;
 
 export interface RhinoArt {
   /** 32 hull facings, frame i = facing i × 360°/32 clockwise from north (-y); a Rhino's repeat per tilt (`tiltOf`). */
@@ -63,18 +65,28 @@ export const HOUSE_COLOURS = ['DarkRed', 'DarkBlue', 'Yellow', 'Purple', 'Magent
 
 /** A Rhino per house colour, tilting on ramps, in `HOUSE_COLOURS` order, each with its colour's brightest shade as 0xRRGGBB for the labels. */
 export function prerenderRhinos(vfs: Files, theater: string, footprintPx = RHINO_FOOTPRINT_PX): (RhinoArt & { rgb: number })[] {
-  const { open, pal } = reader(vfs, theater);
-  const colors = IniFile.parse(open('rulesmd.ini')).getSection('Colors'), unitRgb = pal().rgb;
-  const rgbs = HOUSE_COLOURS.map((name) => {
-    const hsv = colors?.getString(name);
-    if (!hsv) throw new Error(`Missing install data: rulesmd.ini [Colors] ${name}`);
-    return remapped(unitRgb, hsv.split(',').map(Number));
-  });
+  const rgbs = houseRgbs(vfs, theater, HOUSE_COLOURS);
   // The ramp's first index is its brightest shade.
   return prerenderTanks(vfs, theater, 'htnk', footprintPx, rgbs.map((rgb) => Palette.fromRgb(rgb)), TILTS).map((art, i) => {
     const rgb = rgbs[i]!;
     return { ...art, rgb: rgb[REMAP_INDEX_START * 3]! << 16 | rgb[REMAP_INDEX_START * 3 + 1]! << 8 | rgb[REMAP_INDEX_START * 3 + 2]! };
   });
+}
+
+/** The theater's unit palette remapped to each rulesmd `[Colors]` entry named. */
+function houseRgbs(vfs: Files, theater: string, names: readonly string[]) {
+  const { open, pal } = reader(vfs, theater);
+  const colors = IniFile.parse(open('rulesmd.ini')).getSection('Colors'), unitRgb = pal().rgb;
+  return names.map((name) => {
+    const hsv = colors?.getString(name);
+    if (!hsv) throw new Error(`Missing install data: rulesmd.ini [Colors] ${name}`);
+    return remapped(unitRgb, hsv.split(',').map(Number));
+  });
+}
+
+/** The Magnetron (`tele`) in Yuri's purple (rulesmd `[Colors] Purple`), bigger than a Rhino. */
+export function prerenderMagnetron(vfs: Files, theater: string): RhinoArt {
+  return prerenderTanks(vfs, theater, 'tele', MAGNETRON_FOOTPRINT_PX, [Palette.fromRgb(houseRgbs(vfs, theater, ['Purple'])[0]!)], 1)[0]!;
 }
 
 /** 32 facings of the V3 rocket (`v3rocket`) or the Dreadnought missile (`dmisl`); each falls back to the other when missing. */
