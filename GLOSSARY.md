@@ -37,7 +37,7 @@ Race setup's on/off switches for the hype meter (and with it the nuke) and for e
 _Avoid_: Chaos meter, event settings
 
 **Join window**:
-The opening phase of a race, started by the operator, during which viewers can join as racers; it closes when its time runs out or the field is full, and nobody joins after it closes.
+The opening phase of a race, started by the operator, during which viewers can join as racers; it closes when its time runs out, the field is full or the operator starts the race early, and nobody joins after it closes.
 _Avoid_: Lobby, registration, starting countdown
 
 **Start countdown**:
