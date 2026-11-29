@@ -33,7 +33,7 @@ The on-stream screen between races where the operator picks the course and the r
 _Avoid_: Lobby, menu, settings
 
 **Chaos options**:
-Race setup's on/off switches for the hype meter (and with it the nuke) and for each paid event, all on by default. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears. A paid event's switch never stops a cheer bought in the Twitch extension: that one always plays.
+Race setup's on/off switches for the hype meter (and with it the nuke), for each paid event and for the course's war factories, all on by default. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears. A paid event's switch never stops a cheer bought in the Twitch extension: that one always plays.
 _Avoid_: Chaos meter, event settings
 
 **Join window**:
@@ -83,6 +83,18 @@ _Avoid_: Damage, breakdown, health
 **Stun immunity**:
 A short, visible spell after a stun ends during which no stun can hit the tank again, so chat cannot freeze one tank forever; moves and radiation still apply.
 _Avoid_: Shield, invulnerability
+
+**Drone immunity**:
+30 s after a terror drone lets go of a tank during which no war factory sends one at it again; a shield that blocked a drone on its way gives none.
+_Avoid_: Stun immunity, cooldown
+
+**War factory**:
+A Soviet war factory the course maker places beside the course, part of the course file; a building tanks drive round. While a tank still racing is within its range (6 cells), it sends out a terror drone every 5 s.
+_Avoid_: Spawner, factory hazard
+
+**Terror drone**:
+A small robot from a war factory that drives over the ground, faster than a tank and round anything a tank can't cross, to a random tank in range that has no drone immunity or shield, latches on, and rattles it along at a fifth of its speed for 5 s, on top of boost, radiation and a stun; it never stops or destroys the tank. A shield raised with one on makes it let go at once. A tank swapped by the Chronosphere hands it to the tank that takes its place.
+_Avoid_: Spider, parasite
 
 **Target protection**:
 A short, visible spell after a harmful audience interaction aimed at a tank by name lands, during which nobody can name that tank as a target; it can still be hit at random or by accident.

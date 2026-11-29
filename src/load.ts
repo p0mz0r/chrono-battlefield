@@ -1,6 +1,7 @@
 import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank, type RhinoArt } from './assets/rhino.js';
 import type { Battlefield } from './battlefield/import.js';
-import type { ObjectImage } from './battlefield/objects.js';
+import { buildingImage, type ObjectImage } from './battlefield/objects.js';
+import { Stock } from './battlefield/stock.js';
 import { importBattlefield } from './battlefield/import.js';
 import { CHUNK, type Terrain, type TerrainChunk } from './battlefield/terrain.js';
 import { cachedImport, importStore } from './install/cache.js';
@@ -40,6 +41,9 @@ export interface CourseArt {
   kirovBlast: Sprite;
   /** The Desolator (`deso`), every frame of its SHP, in the theater's unit palette. */
   desolator: Sprite;
+  /** The Soviet war factory (`NAWEAP`) at rest, as the battlefield draws a building, and its terror drone (`dron`), every SHP frame. */
+  warFactory: Encoded<ObjectImage>;
+  drone: Sprite;
 }
 
 type Tank = { body: Sprite; turret: Sprite; pivot: readonly [number, number, number] };
@@ -105,6 +109,8 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       bomb: sprite(prerenderAircraft(vfs, map.theater, 'zbomb', BOMB_FOOTPRINT_PX)),
       kirovBlast: sprite(prerenderAnim(vfs, 'explolrg')),
       desolator: sprite(prerenderAnim(vfs, 'deso', map.theater)),
+      warFactory: (async () => { const { rgba, ...image } = buildingImage(new Stock(map, vfs), 'NAWEAP'); return { ...image, image: await webp(rgba, image.width, image.height) }; })(),
+      drone: sprite(prerenderAnim(vfs, 'dron', map.theater)),
       images: encoded,
     });
     await chunksDone;

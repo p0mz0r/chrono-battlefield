@@ -21,7 +21,7 @@ const LOOP: CourseFile = {
 };
 
 function race(seed = 1, viewers = ['Kane', 'Kara', 'Yuri']): Race {
-  const r = createRace(loadCourse(LOOP, MAP, ARENA), ARENA, seed);
+  const r = createRace(loadCourse(LOOP, MAP, ARENA), seed);
   openJoinWindow(r, { joinSeconds: 1 });
   for (const name of viewers) chat(r, { viewerId: name, name, text: '!rhino' });
   return r;
@@ -249,7 +249,7 @@ describe('standings header lap', () => {
   });
 
   it('has no lap for a course without a lap section', () => {
-    const r = createRace(loadCourse({ ...LOOP, laps: [] }, MAP, ARENA), ARENA, 1);
+    const r = createRace(loadCourse({ ...LOOP, laps: [] }, MAP, ARENA), 1);
     expect(currentLap(r)).toBeUndefined();
   });
 });

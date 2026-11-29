@@ -72,7 +72,7 @@ describe('bridges in play', () => {
       startGrid: Array.from({ length: 10 }, (_, x): [number, number] => [x, 0]),
       waypoints: [[8, 1]], laps: [], finish: [11, 1], bridges: [[5, 1]],
     };
-    const race = createRace(loadCourse(file, map, g), g, 1);
+    const race = createRace(loadCourse(file, map, g), 1);
     openJoinWindow(race, { joinSeconds: 1 });
     chat(race, { viewerId: 'r', name: 'Racer', text: '!rhino' });
     for (let i = 0; i < 4 * TICK_HZ; i++) tickRace(race);
@@ -99,7 +99,7 @@ describe('bridges in play', () => {
       startGrid: Array.from({ length: 10 }, (_, y): [number, number] => [0, y]),
       waypoints: [], laps: [], finish: [4, 5], bridges: [[2, 5]],
     };
-    const race = createRace(loadCourse(file, map, g), g, 1);
+    const race = createRace(loadCourse(file, map, g), 1);
     openJoinWindow(race, { joinSeconds: 1 });
     chat(race, { viewerId: 'r', name: 'Racer', text: '!rhino' });
     for (let i = 0; i < 4 * TICK_HZ; i++) tickRace(race);

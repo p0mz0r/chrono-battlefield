@@ -1,5 +1,5 @@
-import { addTank, createField, findLanding, findRoute, isDriving, moveTank, orderMove, random, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
-import { courseProgress, forkProgress, type Course } from './course.js';
+import { addTank, createField, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, random, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
+import { courseProgress, factoryCentre, factoryDoor, forkProgress, type Course } from './course.js';
 import { repairBridge, toggleBridge, type BridgeGrid } from './bridge.js';
 
 // The headless race (#6 rules, #8 chat contract): plain data stepped by `tickRace`, no rendering.
@@ -69,10 +69,10 @@ export const CHEER_PRICES: Record<CheerEvent, number> = { desolator: 10, kirov: 
 export function cheerEvent(bits: number): CheerEvent | undefined {
   return (Object.keys(CHEER_PRICES) as CheerEvent[]).find((event) => CHEER_PRICES[event] === bits);
 }
-/** What race setup can switch off: the hype meter (and with it the nuke) and each paid event. */
-export type Chaos = 'hype' | PaidEvent;
+/** What race setup can switch off: the hype meter (and with it the nuke), each paid event and the course's war factories. */
+export type Chaos = 'hype' | PaidEvent | 'warFactory';
 /** Every chaos option, all on by default. */
-export const CHAOS: Chaos[] = ['hype', ...(Object.keys(BIG_EVENTS) as BigEvent[]).filter((event): event is PaidEvent => event !== 'nuke')];
+export const CHAOS: Chaos[] = ['hype', ...(Object.keys(BIG_EVENTS) as BigEvent[]).filter((event): event is PaidEvent => event !== 'nuke'), 'warFactory'];
 /** Frames from one big event landing to the next one's turn. */
 const EVENT_GAP = 10 * TICK_HZ;
 /** Frames a cheer-paid Chronosphere with no valid pair waits before trying again. */
@@ -91,6 +91,31 @@ export const KIROV = { ahead: [5, 10], clear: 3, wait: 20, range: 2.5, bombs: 7,
  * speed factor at the centre and seconds it lasts.
  */
 export const DESOLATOR = { ahead: 12, radius: 5, centre: 0.25, lasts: 15 } as const;
+/**
+ * War factory tuning (#207): range in cells from the middle of its foundation (a bit wider than radiation, so a factory
+ * beside the course reaches the ideal line), seconds between terror drones, seconds a drone stays latched on, seconds
+ * of drone immunity after it lets go, and the speed factor it leaves its tank at.
+ */
+export const WAR_FACTORY = { range: 6, every: 5, latch: 5, immune: 30, speed: 0.2 } as const;
+
+/** A terror drone driving from its war factory to its target tank. */
+export interface Drone {
+  /** Index into `course.factories`. */
+  factory: number;
+  target: Racer;
+  /** Position in cells. */
+  x: number;
+  y: number;
+  /** The spot it is driving into (or stands in), as a tank's `headTo`; its route starts here. */
+  at: Spot;
+  /** Facings (0-7) still to drive from `at`. */
+  path: number[];
+  /** The target's cell its route leads to; undefined until it has one. */
+  goal: Spot | undefined;
+  /** Facing (0-7) of its last step. */
+  facing: number;
+}
+
 /**
  * Magnetron tuning (#226): cells back along the ideal line it pulls its target (about 5 tank lengths), cells further
  * back it stands behind that landing, seconds the tank flies, and the viewer cooldown after the extension's free one.
@@ -197,6 +222,9 @@ export interface Racer {
   shieldUntil: number;
   stunUntil: number;
   immunityUntil: number;
+  /** Race frame its terror drone lets go on; drone immunity then runs to `droneImmunityUntil`. */
+  dronedUntil: number;
+  droneImmunityUntil: number;
   protectedUntil: number;
   botNext: number;
   botV3Next: boolean;
@@ -210,7 +238,8 @@ export interface Racer {
 
 export interface Race {
   course: Course;
-  readonly field: Field;
+  /** The tanks on the course's grid; a trial race on a course with its war factories elsewhere gets a new one. */
+  field: Field;
   /** This race's seed: `createRace`'s for the page's first race, a fresh one for each later join window. */
   seed: number;
   phase: Phase;
@@ -258,6 +287,10 @@ export interface Race {
   carried: Turn[];
   /** Radiation the Desolator left on the course, until it fades. */
   radiation: Radiation[];
+  /** Terror drones driving to their tanks. */
+  drones: Drone[];
+  /** Race frame each war factory may next set off a drone on, by `course.factories` index. */
+  factoryNext: number[];
   /** The last `CHAT_LOG` chat lines from any source, newest last, commands included; kept across races. */
   chatLog: ChatLine[];
 }
@@ -277,9 +310,13 @@ export interface Standing {
   finishTime: number | undefined;
 }
 
-export function createRace(course: Course, grid: CellGrid, seed: number): Race {
-  const bridgeGrid = 'bridge' in grid && 'bridges' in grid ? grid as BridgeGrid : undefined;
-  return { course, field: createField(grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], chatLog: [] };
+/** The bridges a course's grid can toggle, when it has them. */
+const bridgesOf = ({ grid }: Course) => 'bridge' in grid && 'bridges' in grid ? grid as BridgeGrid : undefined;
+
+/** A race on `course`, driving on its grid (the battlefield with its war factories standing). */
+export function createRace(course: Course, seed: number): Race {
+  const bridgeGrid = bridgesOf(course);
+  return { course, field: createField(course.grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
 }
 
 export function commandList(race: Race): string[] {
@@ -337,6 +374,8 @@ export function openJoinWindow(race: Race, { joinSeconds = 90, finishSeconds = 6
   race.hype = emptyHype();
   race.chatWide = 0;
   race.radiation.length = 0;
+  race.drones.length = 0;
+  race.factoryNext.length = 0;
   for (const [id, bridge] of race.bridgeGrid?.bridges.entries() ?? []) {
     if (bridge.destroyed) repairBridge(race.bridgeGrid!, id);
     bridge.changedAt = undefined;
@@ -772,6 +811,7 @@ function chronosphere(race: Race, a: Racer, b: Racer): boolean {
   moveTank(field, b.tank!, landB);
   a.warp = { from, to: { x: landA.x, y: landA.y }, at: race.frame };
   b.warp = { from: to, to: { x: landB.x, y: landB.y }, at: race.frame };
+  for (const d of race.drones) d.target = d.target === a ? b : d.target === b ? a : d.target; // a drone goes for whoever now stands where its target was
   const place = { next: a.next, fork: a.fork, progress: a.progress };
   Object.assign(a, { next: b.next, fork: b.fork, progress: b.progress });
   Object.assign(b, place);
@@ -812,7 +852,7 @@ function move(race: Race, r: Racer, { landing, next }: Shift): void {
 }
 
 const racer = (race: Race, name: string, viewerId?: string): Racer =>
-  ({ viewerId, name, bot: viewerId === undefined, colour: race.racers.length, tank: undefined, next: 0, fork: undefined, progress: 0, finishedAt: undefined, tie: random(race.field), boostUntil: 0, shieldUntil: 0, stunUntil: 0, immunityUntil: 0, protectedUntil: 0, botNext: 0, botV3Next: false, warp: undefined, knock: undefined, pull: undefined });
+  ({ viewerId, name, bot: viewerId === undefined, colour: race.racers.length, tank: undefined, next: 0, fork: undefined, progress: 0, finishedAt: undefined, tie: random(race.field), boostUntil: 0, shieldUntil: 0, stunUntil: 0, immunityUntil: 0, dronedUntil: 0, droneImmunityUntil: 0, protectedUntil: 0, botNext: 0, botV3Next: false, warp: undefined, knock: undefined, pull: undefined });
 
 function launchV3(race: Race, firer: Racer, back: boolean): void {
   race.sounds.push('cannon', 'v3Launch');
@@ -891,6 +931,8 @@ export function startNow(race: Race): void {
 /** A trial race (setup, course editor): ends any race, then races `course` with bots alone, one per start cell up to `bots`, straight to 3-2-1. */
 export function simulateRace(race: Race, course: Course, bots = 10): void {
   endRace(race);
+  // The editor's draft may stand its war factories elsewhere: a grid of its own, so a field of its own.
+  if (course.grid !== race.course.grid) [race.field, race.bridgeGrid] = [createField(course.grid, race.seed), bridgesOf(course)];
   race.course = course;
   openJoinWindow(race);
   race.trial = true;
@@ -949,7 +991,11 @@ function drive(race: Race) {
     r.botNext = race.frame + (5 + Math.floor(random(field) * 5)) * TICK_HZ;
   }
   race.radiation = race.radiation.filter((patch) => patch.until > race.frame);
-  for (const r of race.racers) if (r.tank) r.tank.speedFactor = (r.boostUntil > race.frame ? 1.5 : 1) * irradiated(race, r);
+  // A shield raised with a terror drone on cancels it: the drone lets go, and drone immunity runs from then.
+  for (const r of race.racers) if (r.dronedUntil > race.frame && r.shieldUntil > race.frame) Object.assign(r, { dronedUntil: race.frame, droneImmunityUntil: race.frame + WAR_FACTORY.immune * TICK_HZ });
+  for (const r of race.racers) if (r.tank) r.tank.speedFactor = (r.boostUntil > race.frame ? 1.5 : 1) * irradiated(race, r) * (r.dronedUntil > race.frame ? WAR_FACTORY.speed : 1);
+  if (race.chaos.has('warFactory')) warFactories(race);
+  race.drones = race.drones.filter((d) => driveDrone(race, d));
   for (let i = race.missiles.length - 1; i >= 0; i--) {
     const missile = race.missiles[i]!;
     if (missile.arrives > race.frame) continue;
@@ -1019,6 +1065,63 @@ function drive(race: Race) {
     race.results = standings(race);
     refundQueue(race);
   }
+}
+
+/** Each war factory whose time has come sets off a terror drone for a random eligible tank in range, if any. */
+function warFactories(race: Race): void {
+  race.course.factories.forEach((f, i) => {
+    if (race.frame < (race.factoryNext[i] ?? 0)) return;
+    const centre = factoryCentre(f), door = factoryDoor(f);
+    const eligible = race.racers.filter((r) => r.finishedAt === undefined && r.tank && r.shieldUntil <= race.frame &&
+      r.dronedUntil <= race.frame && r.droneImmunityUntil <= race.frame && !race.drones.some((d) => d.target === r) &&
+      Math.hypot(r.tank.x / LEPTONS_PER_CELL - centre.x, r.tank.y / LEPTONS_PER_CELL - centre.y) <= WAR_FACTORY.range &&
+      findRoute(race.field.grid, door, r.tank.cell) !== undefined);
+    if (!eligible.length) return;
+    const target = eligible[Math.floor(random(race.field) * eligible.length)]!;
+    race.drones.push({ factory: i, target, x: door.x + 0.5, y: door.y + 0.5, at: door, path: [], goal: undefined, facing: 4 });
+    race.factoryNext[i] = race.frame + WAR_FACTORY.every * TICK_HZ;
+    race.sounds.push('droneOut');
+  });
+}
+
+/**
+ * A frame of a terror drone: it drives cell by cell along its route to its target's cell at drone speed (slowed by the
+ * terrain as a tank is), routing again as the target moves, then onto the tank, and latches on. A tank shielded by then
+ * shakes it off with no drone immunity, and one with drone immunity (chrono-swapped into its path) is left alone. False
+ * once it is done: latched, shaken off, or its target finished or out of reach.
+ */
+function driveDrone(race: Race, d: Drone): boolean {
+  const { grid } = race.field, r = d.target, tank = r.tank!;
+  if (r.finishedAt !== undefined) return false;
+  const step = DRONE_SPEED * spotSpeed(grid, d.at) / LEPTONS_PER_CELL;
+  const toward = (x: number, y: number) => {
+    const off = Math.hypot(x - d.x, y - d.y);
+    if (off <= step) [d.x, d.y] = [x, y];
+    else { d.x += (x - d.x) / off * step; d.y += (y - d.y) / off * step; }
+    return off <= step;
+  };
+  if (d.at.x === tank.cell.x && d.at.y === tank.cell.y && d.at.deck === tank.cell.deck) {
+    // In the tank's cell: straight onto it.
+    if (!toward(tank.x / LEPTONS_PER_CELL, tank.y / LEPTONS_PER_CELL)) return true;
+    if (r.shieldUntil <= race.frame && r.droneImmunityUntil <= race.frame) {
+      r.dronedUntil = race.frame + WAR_FACTORY.latch * TICK_HZ;
+      r.droneImmunityUntil = r.dronedUntil + WAR_FACTORY.immune * TICK_HZ;
+      race.sounds.push('droneLatch');
+    }
+    return false;
+  }
+  if (d.goal?.x !== tank.cell.x || d.goal.y !== tank.cell.y || d.goal.deck !== tank.cell.deck) {
+    const route = findRoute(grid, d.at, tank.cell);
+    if (!route) return false;
+    d.path = route;
+    d.goal = { ...tank.cell };
+  }
+  // ponytail: a step ends at the cell centre, so a drone loses the rest of that frame's move; carry it over if drones look slow.
+  if (!toward(d.at.x + 0.5, d.at.y + 0.5)) return true;
+  const face = d.path.shift(), next = face === undefined ? undefined : stepTo(grid, d.at, face);
+  if (next) [d.at, d.facing] = [next, face!];
+  else d.goal = undefined; // the grid changed under it (a bridge went): route again
+  return true;
 }
 
 /**

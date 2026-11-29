@@ -1,4 +1,4 @@
-import { armed, CHAOS, chat, CHEER_PRICES, paid, secondsLeft, standings, type PaidEvent, type Phase, type Race } from '../race/race.js';
+import { armed, BIG_EVENTS, CHAOS, chat, CHEER_PRICES, paid, secondsLeft, standings, type PaidEvent, type Phase, type Race } from '../race/race.js';
 import { houseCss } from '../race/view.js';
 import { RETRY } from './streamerBot.js';
 import type { TwitchSession } from './twitchLogin.js';
@@ -39,7 +39,7 @@ export interface Snapshot {
 export function snapshot(race: Race, colours: number[]): Snapshot {
   return {
     show: !race.trial, phase: race.phase, countdown: race.phase === 'join' ? secondsLeft(race) : 0, field: race.racers.length,
-    interactions: [...race.enabled], paid: CHAOS.filter((chaos): chaos is PaidEvent => chaos !== 'hype' && race.chaos.has(chaos)), armed: armed(race),
+    interactions: [...race.enabled], paid: CHAOS.filter((chaos): chaos is PaidEvent => chaos in BIG_EVENTS && race.chaos.has(chaos)), armed: armed(race),
     racers: standings(race).flatMap((s, i) => s.viewerId?.startsWith('twitch:')
       ? [{ id: s.viewerId.slice(7), place: i + 1, progress: Math.floor(s.progress * 100), colour: houseCss(colours, s.colour), finished: s.finishTime !== undefined }] : []),
   };
