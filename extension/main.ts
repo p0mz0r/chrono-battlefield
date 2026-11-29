@@ -74,8 +74,34 @@ function html(r: Rail): string {
   return `<div class="strip">${strip}</div><div class="card">${card}</div>`;
 }
 
+/** The idle line: the phone view is never blank. */
+const idle = (line: string) => `<p class="idle">${line}</p>`;
+/** A labelled group of buttons in the phone view, or nothing when it has none. */
+const group = (title: string, buttons: string) => buttons && `<section><h4>${title}</h4><div class="row">${buttons}</div></section>`;
+
+/** The phone view (#201): the rail's state as a stack of place card, failure line and grouped buttons. */
+function stack(r: Rail): string {
+  if (r.state === 'none') return idle("Rhino Race isn't running on this stream right now.");
+  if (r.state === 'between') return idle('The next race opens here.');
+  if (r.state === 'join') {
+    return `<div class="place"><big class="countdown">${r.countdown}</big><span><b>Join window</b><br>${r.field} of ${r.max} racers</span></div>${fail(r.failure)}`
+      + (!r.join ? '<p>You have a tank in this race.</p>' : (r.shared ? '' : share('Joining')) + `<div class="row">${tile('rhino')}</div>`);
+  }
+  const { me, ownTank, randomTank, cooldown } = r;
+  const place = me ? `<big style="color:${colour(me.colour)}">P${me.place}</big><span><b>of ${r.field}</b><br>${me.finished ? 'finished' : `${me.progress}%`}</span>`
+    : `<big>RACE</big><span><b>on</b><br>${r.field} tanks</span>`;
+  return `<div class="place">${place}</div>${fail(r.failure)}`
+    + (cooldown ? `<div class="cooldown">${ring(cooldown)}<p>Boost, Missile, Tesla, Magnetron, Shield and V3 are back when the ring closes.</p></div>` : '')
+    + group('Your tank', tiles(ownTank, r.back)) + group('A random tank', tiles([...randomTank, ...r.magnetron ? ['magnetron' as const] : []], r.back))
+    + group('Big events', (r.nuke ? tile('nuke') : '') + r.bits.map(bitsTile).join(''))
+    + (!r.shared && (r.nuke || randomTank.length || r.magnetron) ? share('Pressing') : '');
+}
+
 const root = document.getElementById('rail')!;
-root.className = 'ext';
+/** Twitch opens the same page in its phone app with `platform=mobile`. */
+const mobile = new URLSearchParams(location.search).get('platform') === 'mobile';
+root.className = mobile ? 'mobile' : 'ext';
+const render = mobile ? stack : html;
 let heard: Heard | undefined, reply: Reply | undefined, token = '', drawn = '';
 /** The answer to the last personal press, even one a newer press overtook: the cooldown ring's only source. */
 let personal: PersonalReply | undefined;
@@ -85,7 +111,7 @@ let awaitingShare: Action | undefined;
 let presses = 0;
 const NO_ANSWER: ChatResult = { ok: false, reason: 'No answer' };
 function draw() {
-  const next = html(rail(heard, Twitch.ext.viewer.id, reply, Date.now(), personal, Twitch.ext.features.isBitsEnabled));
+  const next = render(rail(heard, Twitch.ext.viewer.id, reply, Date.now(), personal, Twitch.ext.features.isBitsEnabled));
   if (next === drawn) return;
   // Kept across a redraw, so a scrolled rail on a short player stays where the viewer left it.
   const scrolled = root.querySelector('.strip')?.scrollTop ?? 0;

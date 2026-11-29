@@ -42,3 +42,21 @@ button.back { animation: back .6s; }
 .card h3 big { display: inline; font: inherit; }
 .card h3 { margin: 0 0 6px; font: 900 18px/1 'Barlow Condensed', sans-serif; letter-spacing: .05em; text-transform: uppercase; }
 .card p { margin: 4px 0; color: var(--dim); }
+
+/* The phone view (#201): the same state as a stack under the video, in thumb-sized buttons. */
+.mobile { height: 100%; overflow-y: auto; box-sizing: border-box; padding: 12px; background: var(--ink); font-size: 14px; display: flex; flex-direction: column; gap: 10px; }
+.mobile p { margin: 0; color: var(--dim); }
+.mobile .idle { margin: auto; text-align: center; font-size: 15px; }
+.mobile .place { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #ffffff0d; border-left: 3px solid var(--red); }
+.mobile .place big { font: 900 40px/1 'Barlow Condensed', sans-serif; }
+.mobile .place span { color: var(--dim); }
+.mobile .place b { color: #fff; font-size: 16px; }
+.mobile .fail { width: auto; padding: 8px; font-size: 13px; }
+.mobile h4 { margin: 0 0 6px; color: var(--dim); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.mobile .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.mobile button { width: auto; height: 56px; font-size: 14px; }
+.mobile button i { font-size: 20px; }
+.mobile button.rhino, .mobile button.nuke { grid-column: 1 / -1; font-size: 16px; }
+.mobile .cooldown { display: flex; align-items: center; gap: 12px; }
+.mobile .cooldown p { color: #fff; }
+.mobile button.bits { height: 56px; }
