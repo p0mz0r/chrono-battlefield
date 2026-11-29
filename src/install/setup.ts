@@ -87,7 +87,7 @@ dialog.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" a
     <p>Click into the game window first; the keys work while it has focus.</p>
     <dl class="keylist">
       <dt><kbd>S</kbd></dt><dd>Race setup: course, timers, audience interactions, course import</dd>
-      <dt><kbd>Enter</kbd></dt><dd>Start: opens the join window, viewers join with !rhino</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Start: opens the join window, viewers join with !rhino; again to start now</dd>
       <dt><kbd>P</kbd></dt><dd>Pause / resume</dd>
       <dt><kbd>E</kbd> <kbd>E</kbd></dt><dd>End or cancel the race (twice within three seconds)</dd>
       <dt><kbd>C</kbd></dt><dd>Camera: Overview (drag to pan, wheel to zoom) / Director</dd>
