@@ -26,6 +26,8 @@ export interface CourseFile {
   finish: XY;
   /** One cell of each bridge in play, `B1`… in the order the ideal line meets them. */
   bridges: XY[];
+  /** War factories (#207): the north (top-left) cell of each one's foundation. Missing in older files means none. */
+  factories?: XY[];
 }
 
 /** A course's file name: `courses/<slug>.json`. */
@@ -49,6 +51,7 @@ export function isCourseFile(file: unknown): file is CourseFile {
       (fork.weight === undefined || (Number.isInteger(fork.weight) && fork.weight >= 0 && fork.weight <= 100)) &&
       Array.isArray(fork.via) && fork.via.length > 0 && fork.via.every(cell)) &&
       new Set(f.forks.map((fork) => fork.from)).size === f.forks.length)) &&
+    (f.factories === undefined || (Array.isArray(f.factories) && f.factories.every(cell))) &&
     f.laps.every((lap) => lap && typeof lap === 'object' && ['from', 'to', 'count'].every((key) => Number.isInteger((lap as Record<string, unknown>)[key])));
 }
 
@@ -71,7 +74,20 @@ export interface Course {
   forks: Map<number, { to: number; weight: number; via: Cell[]; line: LinePoint[]; along: number[]; length: number }>;
   /** Length of the ideal line in cells. */
   length: number;
+  /** War factories: the north cell of each one's foundation. */
+  factories: Cell[];
+  /** The battlefield grid the race drives on: the map's, with every war factory's foundation blocked. */
+  grid: CellGrid;
 }
+
+/** A war factory's foundation in cells, x by y (artmd `[NAWEAP] Foundation=5x3`). */
+export const FACTORY_SIZE = [5, 3] as const;
+/** The point (cells) a war factory's range is measured from: the middle of its foundation. */
+export const factoryCentre = (f: Cell) => ({ x: f.x + FACTORY_SIZE[0] / 2, y: f.y + FACTORY_SIZE[1] / 2 });
+/** The cell a war factory's terror drones drive out onto: in front of its vehicle bay door, east of its middle row. */
+export const factoryDoor = (f: Cell): Spot => ({ x: f.x + FACTORY_SIZE[0], y: f.y + (FACTORY_SIZE[1] >> 1), deck: false });
+/** Ground cell indices of a war factory's foundation. */
+export const factoryCells = (grid: { width: number }, f: Cell) => Array.from({ length: FACTORY_SIZE[0] * FACTORY_SIZE[1] }, (_, i) => (f.y + Math.floor(i / FACTORY_SIZE[0])) * grid.width + f.x + i % FACTORY_SIZE[0]);
 
 /** Finish area radius in cells (3 tanks wide). */
 export const FINISH_RADIUS = 1.5;
@@ -95,10 +111,14 @@ function unroll(file: CourseFile): { points: Cell[]; sources: number[] } {
 /** A point of a traced line: a cell centre (cell units, centre = x + 0.5), on the deck or the ground. */
 export type LinePoint = { x: number; y: number; deck: boolean };
 
-/** Loads a course over the grid imported from `mapBytes`. Throws on a hash mismatch or an unreachable leg. */
-export function loadCourse(file: CourseFile, mapBytes: Uint8Array, grid: CellGrid): Course {
+/**
+ * Loads a course over the grid imported from `mapBytes`, its war factories' foundations blocked as buildings. Throws on a
+ * hash mismatch or an unreachable leg.
+ */
+export function loadCourse(file: CourseFile, mapBytes: Uint8Array, mapGrid: CellGrid): Course {
   const hash = mapHash(mapBytes);
   if (hash !== file.mapHash) throw new Error(`Course "${file.name}" is for another version of ${file.map}: map hash ${hash}, course expects ${file.mapHash}`);
+  const factories = (file.factories ?? []).map(cell), grid = factories.length ? withFactories(mapGrid, factories) : mapGrid;
   const { points: waypoints, sources } = unroll(file), finish = cell(file.finish), startGrid = file.startGrid.map(cell);
   // The ideal line through `points`, start grid cell 0 to the finish cell.
   const trace = (points: Cell[], start = startGrid[0]!) => {
@@ -133,7 +153,14 @@ export function loadCourse(file: CourseFile, mapBytes: Uint8Array, grid: CellGri
     }
   }
 
-  return { file, startGrid, waypoints, forks, finish, finishArea: finishAreaOf(grid, finish), ...traced };
+  return { file, grid, startGrid, waypoints, forks, finish, finishArea: finishAreaOf(grid, finish), factories, ...traced };
+}
+
+/** `grid` with each war factory's foundation blocked; every other array is shared, so a bridge going down shows in both. */
+function withFactories<G extends CellGrid>(grid: G, factories: Cell[]): G {
+  const blocked = Array.from(grid.blocked);
+  for (const f of factories) for (const i of factoryCells(grid, f)) blocked[i] = true;
+  return { ...grid, blocked };
 }
 
 /** Ground cell indices of the finish area around `finish`. */

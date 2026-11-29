@@ -16,6 +16,10 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 Single-context: one root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 
+### Release notes
+
+A PR with a change operators notice adds a line under `Unreleased` in `RELEASE-NOTES.md`. See `docs/agents/release-notes.md`.
+
 ### Research notes
 
 Findings go in `docs/research/` as Markdown, with cited sources.

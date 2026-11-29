@@ -1,7 +1,7 @@
 import { drivable, findRoute, spotIndex, stepTo, spotSpeed, type Cell, type CellGrid, type Spot } from './route.js';
 import { F_D, F_T, F_X, F_Y, RAW_TRACKS, TRACKS, TRACK_CONTROL } from './tracks.js';
 
-export { drivable, findRoute, floorLevel, spotLevel, stepTo, STEPS, type Cell, type CellGrid, type Spot } from './route.js';
+export { drivable, findRoute, floorLevel, spotLevel, spotSpeed, stepTo, STEPS, type Cell, type CellGrid, type Spot } from './route.js';
 
 // Pure RA2 cell locomotion (ADR 0005): one tick = one game frame, positions in leptons, facings in
 // 1/65536 turn. Turn in place at ROT before a step, then follow RA1's curved tracks.
@@ -14,6 +14,8 @@ export const LEPTONS_PER_CELL = 256;
 const RHINO = { speed: 6, rot: 5 };
 /** Speed → leptons/frame (×256/100, truncated) × `GameSpeedBias=1.6`: 24 for the Rhino. */
 const TOP_SPEED = Math.floor((RHINO.speed * 256) / 100) * 1.6;
+/** `[DRON]` in rulesmd: `Speed=10`, converted as the Rhino's: 40 leptons/frame. */
+export const DRONE_SPEED = Math.floor((10 * 256) / 100) * 1.6;
 const ROT_PER_TICK = RHINO.rot * 256;
 /** Leptons a track step costs: RA1 has 24 steps per cell. */
 const STEP_LEPTONS = LEPTONS_PER_CELL / 24;

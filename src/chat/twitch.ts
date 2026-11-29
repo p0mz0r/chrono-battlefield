@@ -6,8 +6,6 @@ import { HelixError, REWARDS_KEY, TWITCH_CLIENT_ID, twitchSession, type Fetch } 
 const PENDING_KEY = 'rhino-twitch-redemptions';
 const HELIX = 'https://api.twitch.tv/helix';
 export const EVENTSUB_URL = 'wss://eventsub.wss.twitch.tv/ws';
-/** Channel points a reward starts at; the streamer sets the real cost in Twitch's dashboard (ADR 0008). */
-const STARTING_COST = 1000;
 /** Seconds past the keepalive before a silent connection counts as gone, so a late keepalive doesn't drop it. */
 const KEEPALIVE_SLACK = 2;
 /** The part of a WebSocket the source uses, so tests can stand in for EventSub. */
@@ -25,7 +23,8 @@ export const missingRewards = () => (Object.keys(REWARDS) as PaidEvent[]).filter
 
 /**
  * Twitch direct (ADR 0008): chat, redemptions of the game's own rewards and cheers over EventSub, for the logged-in
- * streamer's channel. Creates the rewards it is missing, so it may refund them, and removes its retired ones.
+ * streamer's channel. Finds the rewards it made before and removes its retired ones; one it is missing it creates once
+ * the operator names its price (#226), so it may refund them.
  */
 export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, Socket = WebSocket as new (url: string) => Socket, account = twitchSession({ fetch }) } = {}): ChatSource {
   // Online until the first drop: the first connection is still opening at page load.
@@ -34,19 +33,22 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   account.loggedOut.add(() => { up = false; stop(); });
   const { login, refresh, close: closeLogin } = account, broadcaster_id = login.userId;
 
-  const api = async (method: string, path: string, query: Record<string, string> | string[][], body?: unknown, retried = false): Promise<any> => {
+  /** A Helix request; `keepalive` lets it outlive the page, so it skips the 401 retry it couldn't wait for. */
+  const api = async (method: string, path: string, query: Record<string, string> | string[][], body?: unknown, { retried = false, keepalive = false } = {}): Promise<any> => {
     const reply = await fetch(`${HELIX}/${path}?${new URLSearchParams(query)}`, {
-      method, headers: { Authorization: `Bearer ${login.access}`, 'Client-Id': TWITCH_CLIENT_ID, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+      method, keepalive, headers: { Authorization: `Bearer ${login.access}`, 'Client-Id': TWITCH_CLIENT_ID, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (reply.status === 401 && !retried) return refresh().then(() => api(method, path, query, body, true));
+    if (reply.status === 401 && !retried && !keepalive) return refresh().then(() => api(method, path, query, body, { retried: true }));
     if (!reply.ok) throw new HelixError(reply.status);
     return reply.status === 204 ? undefined : (await reply.json()).data; // a delete answers with no body
   };
 
   const rewards = storedRewards();
+  /** Whether the game has listed the channel's rewards since this start: until then it can't say which are missing. */
+  let listed = false;
   /**
-   * Refunds and deletes the game's retired rewards (#184), then finds the rewards it made before by title and creates
-   * the rest. Rewards it didn't make are never listed, so never touched.
+   * Refunds and deletes the game's retired rewards (#184), then finds the rewards it made before by title. Rewards it
+   * didn't make are never listed, so never touched.
    */
   const ensureRewards = async () => {
     const mine: { id: string; title: string }[] = (await api('GET', 'channel_points/custom_rewards', { broadcaster_id, only_manageable_rewards: 'true' })) ?? [];
@@ -58,14 +60,43 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
       }
       await api('DELETE', 'channel_points/custom_rewards', { broadcaster_id, id: reward_id });
     }
-    for (const event of Object.keys(REWARDS) as PaidEvent[]) {
-      const { title, prompt } = REWARDS[event]!;
-      rewards[event] ??= mine.find((reward) => reward.title === title)?.id ?? (await api('POST', 'channel_points/custom_rewards', { broadcaster_id }, { title, prompt, cost: STARTING_COST }).catch(() => undefined))?.[0]?.id;
-    }
+    // A stored ID whose reward is gone (deleted on Twitch) is forgotten, so the game asks to make it again.
+    for (const event of Object.keys(REWARDS) as PaidEvent[]) rewards[event] = mine.find((reward) => reward.id === rewards[event] || reward.title === REWARDS[event]!.title)?.id;
     localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
+    listed = true;
   };
-  // Subscribing to redemptions waits for this, so none of a retired reward's comes in while it is being refunded.
-  const ready = account.validated.then(ensureRewards).catch(() => {}); // a network failure leaves them for the next load
+
+  /** Whether Twitch shows each reward, as far as the game knows; missing when unknown or a change failed. */
+  const shown: Partial<Record<PaidEvent, boolean>> = {};
+  /** The phase the rewards were last checked for, trial or not. */
+  let checkedFor: string | undefined;
+  const phaseKey = () => race.phase + race.trial;
+  /** When to try again after Twitch failed a change, and the wait after that one: doubling while it keeps failing. */
+  let retryAt = Infinity, retryWait = RETRY.first;
+  /**
+   * Viewers see the game's rewards only while a real race runs, and never one switched off in race setup (#227). Checked
+   * on each phase change, and a change Twitch failed is tried again after a growing wait. Disabling leaves redemptions
+   * already waiting; the race-end refund settles those.
+   */
+  const showRewards = (keepalive = false) => {
+    const on = (event: PaidEvent) => !keepalive && race.phase === 'racing' && !race.trial && race.chaos.has(event);
+    return Promise.all((Object.keys(rewards) as PaidEvent[]).filter((event) => rewards[event] && shown[event] !== on(event)).map((event) => {
+      const enabled = shown[event] = on(event);
+      return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, { is_enabled: enabled }, { keepalive }).then(() => true, () => { delete shown[event]; return false; });
+    })).then((done) => {
+      if (done.every(Boolean)) { retryWait = RETRY.first; return; }
+      retryAt = Date.now() + retryWait * 1000;
+      retryWait = Math.min(retryWait * 2, RETRY.longest);
+    });
+  };
+  // Subscribing to redemptions waits for this, so none of a retired reward's comes in while it is being refunded. A
+  // network failure leaves them for the next load. Hidden on start too, in case a crash left them showing.
+  let rewardsKnown = false;
+  const ready = account.validated.then(() => ensureRewards().catch(() => {})).then(() => { rewardsKnown = true; checkedFor = phaseKey(); return showRewards(); }).catch(() => {});
+  // ponytail: best effort; a crash or a dropped request leaves them showing until the next start. The launcher could
+  // hide them on window close if that gap ever matters. Checked again afterwards, for a page back from the bfcache.
+  const hide = () => { checkedFor = undefined; return showRewards(true); };
+  globalThis.addEventListener?.('pagehide', hide);
 
   /** Unsettled redemptions: ID to its reward's ID, which the status update needs. */
   const { held: pending, save } = heldRedemptions<string>(race, PENDING_KEY);
@@ -132,6 +163,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
 
   // Settlements stay in the race while offline and go out once back.
   const drain = setInterval(() => {
+    if (rewardsKnown && (checkedFor !== phaseKey() || Date.now() >= retryAt)) { checkedFor = phaseKey(); retryAt = Infinity; showRewards(); }
     if (!up) return;
     for (const settlement of race.settlements.splice(0)) {
       const { reference, outcome } = settlement, reward_id = pending.get(reference);
@@ -150,8 +182,18 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
     }
   }, 250);
 
-  function stop() { closed = true; clearTimeout(retry); clearInterval(drain); closeLogin(); socket?.close(); }
+  function stop() { closed = true; globalThis.removeEventListener?.('pagehide', hide); clearTimeout(retry); clearInterval(drain); closeLogin(); socket?.close(); }
 
   connect();
-  return { online: () => up && !opened ? undefined : up, close: stop };
+  return {
+    online: () => up && !opened ? undefined : up, close: () => { hide(); stop(); }, // logged out, the token can't hide them
+    missingRewards: () => listed ? (Object.keys(REWARDS) as PaidEvent[]).filter((event) => !rewards[event]) : undefined,
+    async makeReward(event, cost) {
+      const { title, prompt } = REWARDS[event]!;
+      // Made hidden, between races: the phase check shows it while a real race runs (#227).
+      rewards[event] = (await api('POST', 'channel_points/custom_rewards', { broadcaster_id }, { title, prompt, cost, is_enabled: false }))[0].id;
+      shown[event] = false;
+      localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
+    },
+  };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
-import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, simulateRace, standings, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
+import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
@@ -42,7 +42,7 @@ describe('course', () => {
   it('drives a chosen fork through its via cell and rejoins at the next waypoint', () => {
     const open = grid(Array.from({ length: 20 }, () => '.'.repeat(30)));
     const file: CourseFile = { ...loopCourse(1), waypoints: [[14, 3], [19, 3], [24, 3]], laps: [], finish: [27, 3], forks: [{ from: 0, to: 2, via: [[14, 15], [24, 15]], weight: 100 }] };
-    const race = createRace(loadCourse(file, MAP, open), open, 5);
+    const race = createRace(loadCourse(file, MAP, open), 5);
     simulateRace(race, race.course, 1);
     ticks(race, 3 * TICK_HZ);
     const runner = race.racers[0]!;
@@ -58,7 +58,7 @@ describe('course', () => {
     expect(runner.finishedAt).toBeDefined();
 
     file.forks![0]!.weight = 0;
-    const straight = createRace(loadCourse(file, MAP, open), open, 5);
+    const straight = createRace(loadCourse(file, MAP, open), 5);
     simulateRace(straight, straight.course, 1);
     ticks(straight, 3 * TICK_HZ);
     let sawMainWaypoint = false;
@@ -81,7 +81,7 @@ const ticks = (race: Race, n: number) => { for (let i = 0; i < n; i++) tickRace(
  */
 const untilPhase = (race: Race, phase: Race['phase']) => { for (let i = 0; race.phase !== phase; i++) { if (i > 600 * TICK_HZ) throw new Error(`never ${phase}`); tickRace(race); } };
 const racing = (seed = 1) => {
-  const race = createRace(course(), ARENA, seed);
+  const race = createRace(course(), seed);
   openJoinWindow(race, { joinSeconds: 1 });
   say(race, 'a', '!rhino', 'Kane');
   say(race, 'b', '!rhino', 'Kara');
@@ -118,7 +118,7 @@ describe('audience interactions', () => {
   });
 
   it('emits sounds for a join and accepted effects', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     openJoinWindow(race, { joinSeconds: 1 });
     say(race, 'a', '!rhino', 'Kane');
     expect(race.sounds).toEqual(['ready']);
@@ -216,7 +216,7 @@ describe('audience interactions', () => {
 
   it('runs bot shields and V3s on a repeatable seeded schedule', () => {
     const trace = (seed: number) => {
-      const race = createRace(course(), ARENA, seed);
+      const race = createRace(course(), seed);
       openJoinWindow(race, { joinSeconds: 1 }); say(race, 'a', '!rhino');
       ticks(race, 4 * TICK_HZ);
       const events: string[] = [];
@@ -236,15 +236,15 @@ describe('audience interactions', () => {
   });
 
   it('ends the command list with the cheer price of each paid event switched on, only while racing', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     race.chaos.delete('kirov');
     openJoinWindow(race, { joinSeconds: 1 });
     say(race, 'a', '!rhino', 'Kane');
     ticks(race, 4 * TICK_HZ);
     expect(race.phase).toBe('racing');
-    expect(commandList(race).slice(-2)).toEqual(['10 bits: Desolator', '50 bits: Chronosphere']);
+    expect(commandList(race).slice(-3)).toEqual(['10 bits: Desolator', '50 bits: Chronosphere', 'Channel points: Magnetron']);
     race.chaos.add('kirov');
-    expect(commandList(race).slice(-3)).toEqual(['10 bits: Desolator', '20 bits: Kirov', '50 bits: Chronosphere']);
+    expect(commandList(race).slice(-4)).toEqual(['10 bits: Desolator', '20 bits: Kirov', '50 bits: Chronosphere', 'Channel points: Magnetron']);
     race.paused = true;
     expect(commandList(race)).toEqual([]);
     race.paused = false;
@@ -253,19 +253,21 @@ describe('audience interactions', () => {
   });
 
   it('lists every chat command on the command board during the join window, grouped by who can use it, following race setup', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     expect(commandBoard(race)).toEqual([]);
     openJoinWindow(race, { joinSeconds: 1 });
     expect(commandBoard(race)).toEqual([
       { heading: 'Join the race', commands: ['!rhino'] },
       { heading: 'Racers', commands: ['!shield', '!v3 [back|fwd]'] },
       { heading: 'Viewers', commands: ['!boost [name]', '!missile [name]', '!tesla [name]', '!nuke'] },
+      { heading: 'Channel points', commands: ['Magnetron'] },
     ]);
     race.enabled.delete('shield');
     race.enabled.delete('v3');
     race.enabled.delete('missile');
     race.enabled.add('bridge'); // a course with bridges in play
     race.chaos.delete('hype');
+    race.chaos.delete('magnetron');
     expect(commandBoard(race)).toEqual([
       { heading: 'Join the race', commands: ['!rhino'] },
       { heading: 'Viewers', commands: ['!boost [name]', '!tesla [name]', '!bridge B1'] },
@@ -275,7 +277,7 @@ describe('audience interactions', () => {
   });
 
   it('parses names, rejects ambiguous targets without spending cooldown, and shows phase commands', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     expect(commandList(race)).toEqual([]);
     openJoinWindow(race, { joinSeconds: 1 });
     expect(commandList(race)).toEqual(['!rhino']);
@@ -414,7 +416,7 @@ describe('audience interactions', () => {
 
 describe('joining', () => {
   it('takes !rhino only during the join window, once per viewer, and ignores every other line', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     expect(say(race, 'a', '!rhino')).toEqual({ ok: false, reason: 'ignored' }); // no join window yet
     openJoinWindow(race, { joinSeconds: 2 });
     expect(say(race, 'a', '  !RHINO ')).toMatchObject({ ok: true });
@@ -427,7 +429,7 @@ describe('joining', () => {
   });
 
   it('fills the field with bots up to 8 and starts no race without viewers', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     openJoinWindow(race, { joinSeconds: 1 });
     say(race, 'twitch:1', '!rhino', 'p0mz0r');
     say(race, 'twitch:2', '!rhino', 'Kane');
@@ -436,15 +438,38 @@ describe('joining', () => {
       ['Bot1', true], ['Bot2', true], ['Bot3', true], ['Bot4', true], ['Bot5', true], ['Bot6', true], ['Kane', false], ['p0mz0r', false],
     ]);
 
-    const empty = createRace(course(), ARENA, 1);
+    const empty = createRace(course(), 1);
     openJoinWindow(empty, { joinSeconds: 1 });
     ticks(empty, TICK_HZ);
     expect(empty.phase).toBe('idle');
     expect(standings(empty)).toEqual([]);
   });
 
+  it('starts early on the operator\'s word: the same 3-2-1 as the timer, idle with nobody joined, not while paused or outside join', () => {
+    const race = createRace(course(), 1);
+    startNow(race);
+    expect(race.phase).toBe('idle');
+    openJoinWindow(race);
+    say(race, 'twitch:1', '!rhino', 'Kane');
+    race.paused = true;
+    startNow(race);
+    expect(race.phase).toBe('join');
+    race.paused = false;
+    startNow(race);
+    expect(race.phase).toBe('countdown');
+    expect(secondsLeft(race)).toBe(3);
+    expect(standings(race)).toHaveLength(8);
+    startNow(race);
+    expect(secondsLeft(race)).toBe(3);
+
+    const empty = createRace(course(), 1);
+    openJoinWindow(empty);
+    startNow(empty);
+    expect(empty.phase).toBe('idle');
+  });
+
   it('closes the join window when 10 have joined and suffixes colliding names with #2', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     openJoinWindow(race);
     expect(say(race, 'twitch:1', '!rhino', 'Bot1')).toEqual({ ok: true, reason: 'joined as Bot1#2' });
     expect(say(race, 'twitch:2', '!rhino', 'Kane')).toEqual({ ok: true, reason: 'joined as Kane' });
@@ -458,7 +483,7 @@ describe('joining', () => {
 
   it('gives each tank its own house colour in join order, bots after the viewers, the same on a replay', () => {
     const colours = (seed: number, viewers: string[]) => {
-      const race = createRace(course(), ARENA, seed);
+      const race = createRace(course(), seed);
       openJoinWindow(race, { joinSeconds: 1 });
       for (const v of viewers) say(race, v, '!rhino', v);
       ticks(race, TICK_HZ);
@@ -470,7 +495,7 @@ describe('joining', () => {
     expect(colours(7, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'])).toEqual(full);
 
     // The editor's bot-only run colours its bots the same way.
-    const sim = createRace(course(), ARENA, 1);
+    const sim = createRace(course(), 1);
     simulateRace(sim, course(), 10);
     expect(sim.racers.map((r) => r.colour)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
@@ -478,7 +503,7 @@ describe('joining', () => {
 
 /** Opens a race, joins `viewers`, and ticks to the results (or `maxTicks`), recording each tank's centre every frame. */
 function runRace(file: CourseFile, seed: number, viewers: string[], opts: { finishSeconds?: number; maxTicks?: number } = {}) {
-  const race = createRace(course(file), ARENA, seed);
+  const race = createRace(course(file), seed);
   race.enabled.delete('v3'); race.enabled.delete('shield'); // isolate course traversal from audience effects
   openJoinWindow(race, { joinSeconds: 1, finishSeconds: opts.finishSeconds ?? 60 });
   for (const v of viewers) say(race, v, '!rhino');
@@ -532,12 +557,12 @@ describe('ending', () => {
     expect(next.phase).toBe('results');
     expect(next.results).toHaveLength(8);
 
-    const joining = createRace(course(), ARENA, 1);
+    const joining = createRace(course(), 1);
     openJoinWindow(joining);
     endRace(joining);
     expect(joining.phase).toBe('cancelled');
 
-    const countdown = createRace(course(), ARENA, 1);
+    const countdown = createRace(course(), 1);
     openJoinWindow(countdown, { joinSeconds: 1 });
     say(countdown, 'a', '!rhino');
     ticks(countdown, TICK_HZ);
@@ -562,7 +587,7 @@ describe('ending', () => {
   });
 
   it('ends the race when the finish timer runs out and places unfinished tanks by course progress', () => {
-    const race = createRace(course(loopCourse(3)), ARENA, 2);
+    const race = createRace(course(loopCourse(3)), 2);
     openJoinWindow(race, { joinSeconds: 1, finishSeconds: 5 });
     say(race, 'a', '!rhino');
     let firstFinish = -1;
@@ -582,7 +607,7 @@ describe('ending', () => {
   });
 
   it('ends the race when the second-to-last tank finishes, placing the last one still racing last', () => {
-    const race = createRace(course(loopCourse(1)), ARENA, 2);
+    const race = createRace(course(loopCourse(1)), 2);
     openJoinWindow(race, { joinSeconds: 1, finishSeconds: 600 });
     say(race, 'a', '!rhino');
     for (let i = 0; i < 20_000 && race.phase !== 'results'; i++) tickRace(race);
@@ -602,11 +627,11 @@ describe('ending', () => {
       }
       return race.results;
     };
-    const session = createRace(course(loopCourse(1)), ARENA, 1);
+    const session = createRace(course(loopCourse(1)), 1);
     run(session);
     const second = run(session);
     expect(session.seed).not.toBe(1);
-    expect(run(createRace(course(loopCourse(1)), ARENA, session.seed))).toEqual(second);
+    expect(run(createRace(course(loopCourse(1)), session.seed))).toEqual(second);
   });
 });
 
@@ -615,7 +640,7 @@ describe('course progress', () => {
     const open = grid(Array.from({ length: 30 }, () => '.'.repeat(30)));
     // Corner to corner through the middle, up the side, back through the middle the other way, finish.
     const eight: CourseFile = { ...loopCourse(), startGrid: START, waypoints: [[25, 25], [25, 4], [4, 25], [4, 10]], laps: [], finish: [3, 7] };
-    const race = createRace(loadCourse(eight, MAP, open), open, 3);
+    const race = createRace(loadCourse(eight, MAP, open), 3);
     openJoinWindow(race, { joinSeconds: 1 });
     say(race, 'a', '!rhino');
     const last = new Map<string, number>();
@@ -873,7 +898,7 @@ describe('Kirov airship', () => {
     // 40×9: an open start area, then a corridor one cell wide to the finish.
     const corridor = grid(Array.from({ length: 9 }, (_, y) => Array.from({ length: 40 }, (_, x) => (x < 8 || y === 4 ? '.' : '#')).join('')));
     const file: CourseFile = { ...loopCourse(1), startGrid: [[1, 1], [3, 1], [5, 1], [1, 4], [3, 4], [5, 4], [1, 7], [3, 7], [5, 7], [6, 4]], waypoints: [[20, 4]], laps: [], finish: [37, 4] };
-    const race = createRace(loadCourse(file, MAP, corridor), corridor, seed);
+    const race = createRace(loadCourse(file, MAP, corridor), seed);
     openJoinWindow(race, { joinSeconds: 1 });
     say(race, 'a', '!rhino', 'Kane');
     ticks(race, 4 * TICK_HZ);
@@ -889,7 +914,7 @@ describe('Kirov airship', () => {
     if (where === 'the arena') [race, field] = [calm(seed), ARENA];
     else {
       const file: CourseFile = { ...loopCourse(1), startGrid: [[1, 1], [3, 1], [5, 1], [1, 4], [3, 4], [5, 4], [1, 7], [3, 7], [5, 7], [6, 4]], waypoints: [[20, 4]], laps: [], finish: [37, 4] };
-      [race, field] = [createRace(loadCourse(file, MAP, corridor), corridor, seed), corridor];
+      [race, field] = [createRace(loadCourse(file, MAP, corridor), seed), corridor];
       openJoinWindow(race, { joinSeconds: 1 });
       say(race, 'a', '!rhino', 'Kane');
       ticks(race, 4 * TICK_HZ);
@@ -1004,7 +1029,7 @@ describe('Kirov airship', () => {
     const bombed = (kind: 'high' | 'low', deck: boolean) => {
       const g = bridged(kind);
       const file: CourseFile = { ...loopCourse(1), startGrid: Array.from({ length: 10 }, (_, i): [number, number] => [i % 2, i >> 1]), waypoints: [[28, 4]], laps: [], finish: [29, 4] };
-      const race = createRace(loadCourse(file, MAP, g), g, 1);
+      const race = createRace(loadCourse(file, MAP, g), 1);
       openJoinWindow(race, { joinSeconds: 1 });
       say(race, 'a', '!rhino', 'Kane');
       ticks(race, 4 * TICK_HZ);
@@ -1135,6 +1160,216 @@ describe('Desolator', () => {
   });
 });
 
+describe('war factory', () => {
+  /** The loop with its finish moved east, clear of a war factory just south of the start grid. */
+  const factoryLoop = (factories: [number, number][]): CourseFile => ({ ...loopCourse(), finish: [8, 5], factories });
+  /** A trial race on that loop with a war factory just south of the start grid (range centre 2.5, 6.5: every start cell within 6), bots held still on their start cells. */
+  const held = (factories: [number, number][] = [[0, 5]], seed = 1) => {
+    const race = createRace(course(factoryLoop(factories)), seed);
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    for (const r of race.racers) { r.botNext = Infinity; r.tank!.stunnedUntil = Infinity; }
+    race.sounds.length = 0;
+    return race;
+  };
+  /** Frames a drone set off on during `seconds` of racing. */
+  const dronesOut = (race: Race, seconds: number) => {
+    const at: number[] = [];
+    for (let i = 0; i < seconds * TICK_HZ; i++) {
+      tickRace(race);
+      if (race.sounds.includes('droneOut')) at.push(race.frame);
+      race.sounds.length = 0;
+    }
+    return at;
+  };
+
+  it('sets off a terror drone at once and every 5 s while a tank is in range', () => {
+    const race = held();
+    expect(dronesOut(race, 16)).toEqual([1, 151, 301, 451]);
+  });
+
+  it('sets off none while no tank is in range', () => {
+    expect(dronesOut(held([[1, 13]]), 20)).toEqual([]); // range centre 3.5, 14.5: the start grid is 10+ cells off
+  });
+
+  it('sets off none while every tank in range has drone immunity or a shield', () => {
+    const race = held();
+    race.racers.forEach((r, i) => { if (i % 2) r.shieldUntil = Infinity; else r.droneImmunityUntil = Infinity; });
+    expect(dronesOut(race, 20)).toEqual([]);
+  });
+
+  it('sends a drone at a random eligible tank in range', () => {
+    const targets = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => {
+      const race = held(undefined, seed);
+      race.racers[0]!.shieldUntil = Infinity;
+      tickRace(race);
+      expect(race.drones).toHaveLength(1);
+      return race.drones[0]!.target;
+    }).map((r) => r.name));
+    expect(targets.has('Bot1')).toBe(false);
+    expect(targets.size).toBeGreaterThan(2);
+  });
+
+  it('latches on at 20% speed, lets go 5 s later, and the tank has 30 s of drone immunity from then', () => {
+    const race = held();
+    const [tank, ...others] = race.racers;
+    for (const r of others) r.shieldUntil = Infinity;
+    let latched = 0;
+    while (!latched) { tickRace(race); if (race.sounds.includes('droneLatch')) latched = race.frame; race.sounds.length = 0; }
+    expect(race.drones).toEqual([]);
+    for (let f = latched + 1; f < latched + 5 * TICK_HZ; f++) { tickRace(race); expect(tank!.tank!.speedFactor).toBe(0.2); }
+    tickRace(race);
+    expect(tank!.tank!.speedFactor).toBe(1);
+    expect(dronesOut(race, 31)[0]).toBe(latched + 35 * TICK_HZ);
+  });
+
+  it('a shield raised while the drone is on its way blocks it, with no drone immunity', () => {
+    const race = held();
+    const [tank, ...others] = race.racers;
+    for (const r of others) r.shieldUntil = Infinity;
+    tickRace(race);
+    expect(race.drones[0]!.target).toBe(tank);
+    tank!.shieldUntil = race.frame + 6 * TICK_HZ;
+    ticks(race, 3 * TICK_HZ);
+    expect(race.drones).toEqual([]);
+    expect([tank!.dronedUntil, tank!.droneImmunityUntil, tank!.tank!.speedFactor]).toEqual([0, 0, 1]);
+    race.sounds.length = 0;
+    expect(dronesOut(race, 4)).toEqual([1 + 6 * TICK_HZ]); // the frame the shield ends
+  });
+
+  it('a shield raised with a drone on cancels it: full speed at once, drone immunity from then', () => {
+    const race = held();
+    const [tank, ...others] = race.racers;
+    for (const r of others) r.shieldUntil = Infinity;
+    while (!tank!.dronedUntil) tickRace(race);
+    tickRace(race);
+    expect(tank!.tank!.speedFactor).toBe(0.2);
+    tank!.shieldUntil = race.frame + 6 * TICK_HZ;
+    tickRace(race);
+    expect([tank!.tank!.speedFactor, tank!.dronedUntil, tank!.droneImmunityUntil]).toEqual([1, race.frame, race.frame + 30 * TICK_HZ]);
+  });
+
+  it('is a building: tanks route round it and never drive into its foundation', () => {
+    // Right across the first leg, the start grid to (24, 3).
+    const file = { ...loopCourse(1), factories: [[12, 1]] as [number, number][] };
+    const race = createRace(course(file), 1);
+    const inside = (x: number, y: number) => x >= 12 && x < 17 && y >= 1 && y < 4;
+    expect(race.course.line.some((p) => inside(Math.floor(p.x), Math.floor(p.y)))).toBe(false);
+    simulateRace(race, race.course);
+    for (let i = 0; i < 60 * TICK_HZ && race.phase !== 'results'; i++) {
+      tickRace(race);
+      for (const r of race.racers) if (r.tank && r.finishedAt === undefined) expect(inside(r.tank.cell.x, r.tank.cell.y), r.name).toBe(false);
+    }
+    expect(race.racers.some((r) => r.next > 0)).toBe(true); // they drove past it
+  });
+
+  it('the 20% stacks with boost and radiation, and a stunned tank restarts at it once the stun ends', () => {
+    const race = held();
+    const [r, ...others] = race.racers, tank = r!.tank!;
+    for (const o of others) o.shieldUntil = Infinity;
+    tank.stunnedUntil = race.field.frame + 3 * TICK_HZ;
+    while (!r!.dronedUntil) tickRace(race);
+    expect(race.field.frame).toBeLessThan(tank.stunnedUntil); // latched on while stunned
+    r!.boostUntil = race.frame + 2 * TICK_HZ;
+    race.radiation.push({ x: tank.x / 256, y: tank.y / 256, from: race.frame, until: race.frame + TICK_HZ });
+    tickRace(race);
+    expect(tank.speedFactor).toBeCloseTo(0.2 * 1.5 * 0.25, 6); // drone × boost × radiation at its centre
+    const { x, y } = tank;
+    while (race.field.frame <= tank.stunnedUntil + TICK_HZ / 2) tickRace(race);
+    expect(tank.speedFactor).toBeCloseTo(0.2, 6);
+    expect(Math.hypot(tank.x - x, tank.y - y)).toBeGreaterThan(0);
+  });
+
+  it('goes for the tank chrono-swapped into its target\'s place', () => {
+    const race = createRace(course(factoryLoop([[0, 5]])), 2);
+    openJoinWindow(race, { joinSeconds: 1 });
+    say(race, 'a', '!rhino', 'Kane');
+    say(race, 'b', '!rhino', 'Kara');
+    untilPhase(race, 'racing');
+    for (const r of race.racers) { r.botNext = Infinity; r.tank!.stunnedUntil = Infinity; r.droneImmunityUntil = Infinity; }
+    const [near, far] = race.racers;
+    moveTank(race.field, far!.tank!, { x: 26, y: 3, deck: false }); // out of range
+    paid(race, { viewerId: 'v', name: 'Vera', event: 'chronosphere', via: 'redemption', reference: 'v' });
+    tickRace(race);
+    race.queue[0]!.picks = [near!, far!];
+    while (race.frame < race.queue[0]!.lands! - 10) tickRace(race);
+    near!.droneImmunityUntil = far!.droneImmunityUntil = 0;
+    tickRace(race);
+    expect(race.drones.map((d) => d.target)).toEqual([near]);
+    ticks(race, 10);
+    expect(race.drones.map((d) => d.target)).toEqual([far]);
+    for (let i = 0; i < 10 * TICK_HZ && race.drones.length; i++) tickRace(race);
+    expect([near!.dronedUntil, far!.dronedUntil > 0]).toEqual([0, true]);
+  });
+
+  it('a drone from a factory on a cliff drives round by the ramp, never straight down', () => {
+    // Clear ground; a plateau one level up west of x = 12, with the only way down a ramp at (12, 19).
+    const g = grid(Array.from({ length: 20 }, () => '.'.repeat(30)));
+    const level = Array.from({ length: 600 }, (_, i) => (i % 30 < 12 ? 1 : 0)), ramp = new Array(600).fill(0);
+    ramp[19 * 30 + 12] = 1;
+    const cliff = { ...g, level, ramp };
+    const file: CourseFile = { ...loopCourse(), startGrid: START.map(([x, y]) => [x + 12, y]), waypoints: [[25, 3]], laps: [], finish: [27, 10], factories: [[6, 2]] };
+    const race = createRace(loadCourse(file, MAP, cliff), 1);
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    const [r, ...others] = race.racers;
+    for (const o of others) { o.botNext = Infinity; o.shieldUntil = Infinity; }
+    r!.botNext = Infinity;
+    r!.tank!.stunnedUntil = Infinity;
+    moveTank(race.field, r!.tank!, { x: 12, y: 3, deck: false }); // under the cliff, 4 cells from the factory's middle
+    tickRace(race);
+    let at = race.drones[0]!.at, lowest = 0;
+    while (race.drones.length) {
+      tickRace(race);
+      const d = race.drones[0];
+      if (!d) break;
+      if (d.at !== at) {
+        expect([0, 1, 2, 3, 4, 5, 6, 7].some((face) => { const s = stepTo(cliff, at, face); return s?.x === d.at.x && s.y === d.at.y; })).toBe(true);
+        at = d.at;
+      }
+      lowest = Math.max(lowest, d.y);
+    }
+    expect(lowest).toBeGreaterThan(19);
+    expect(r!.dronedUntil).toBeGreaterThan(0);
+  });
+
+  it('a drone runs down a tank driving away at top speed on the same ground', () => {
+    const open = grid(Array.from({ length: 12 }, () => '.'.repeat(60)));
+    const file: CourseFile = { ...loopCourse(), startGrid: START.map(([x, y]) => [x, y + 1]), waypoints: [[55, 3]], laps: [], finish: [58, 3], factories: [[0, 7]] };
+    const race = createRace(loadCourse(file, MAP, open), 1);
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    const [r, ...others] = race.racers as [Racer, ...Racer[]];
+    for (const o of race.racers) o.botNext = Infinity;
+    for (const o of others) o.shieldUntil = Infinity;
+    tickRace(race);
+    expect(race.drones.map((d) => d.target)).toEqual([r]);
+    const { x, y } = race.drones[0]!, from = race.frame;
+    while (race.drones.length) { tickRace(race); expect(r.tank!.speedFactor).toBe(1); }
+    expect(r.dronedUntil).toBeGreaterThan(0);
+    const travelled = Math.hypot(r.tank!.x / 256 - x, r.tank!.y / 256 - y);
+    expect(travelled).toBeGreaterThan(4); // the tank was well on its way east
+    expect(travelled / (race.frame - from)).toBeGreaterThan(24 / 256); // faster than a Rhino's top speed, 24 leptons a frame
+  });
+
+  it('a drone reaching a tank with drone immunity has no effect', () => {
+    const race = held();
+    const [tank, ...others] = race.racers;
+    for (const r of others) r.shieldUntil = Infinity;
+    tickRace(race);
+    tank!.droneImmunityUntil = race.frame + 20 * TICK_HZ; // as a tank chrono-swapped in with its immunity running
+    ticks(race, 3 * TICK_HZ);
+    expect(race.drones).toEqual([]);
+    expect([tank!.dronedUntil, tank!.tank!.speedFactor]).toEqual([0, 1]);
+  });
+
+  it('sets off nothing when race setup switches war factories off', () => {
+    const race = held();
+    race.chaos.delete('warFactory');
+    expect(dronesOut(race, 20)).toEqual([]);
+  });
+});
+
 describeInstall('bundled and release courses', () => {
   it.each(Object.keys(COURSES))('%s loads over its battlefield from the install', async (path) => {
     const file = COURSES[path]!;
@@ -1142,6 +1377,173 @@ describeInstall('bundled and release courses', () => {
     expect(course.startGrid).toHaveLength(10);
     expect(course.finishArea.size).toBeGreaterThan(0);
   }, 30_000);
+});
+
+describe('Magnetron', () => {
+  const redeem = (race: Race, viewerId = 'v', name = 'Vera') => paid(race, { viewerId, name, event: 'magnetron', via: 'redemption', reference: viewerId });
+  const calm = (seed = 1) => {
+    const race = racing(seed);
+    for (const r of race.racers) if (r.bot) r.botNext = Infinity;
+    ticks(race, 6 * TICK_HZ); // the field spreads out
+    race.sounds.length = 0;
+    return race;
+  };
+  /** The places (0 first, among the tanks still racing) its target came from over seeds 1–20, with `finished` tanks finished first. */
+  const targetPlaces = (finished: number) => new Set(Array.from({ length: 20 }, (_, i) => {
+    const race = calm(i + 1);
+    for (const r of race.racers.filter((r) => standings(race).findIndex((s) => s.name === r.name) < finished)) r.finishedAt = race.frame;
+    race.timer = race.finishFrames;
+    const order = standings(race).filter((s) => s.finishTime === undefined).map((s) => s.name);
+    redeem(race);
+    tickRace(race);
+    return order.indexOf(race.queue[0]!.picks[0]!.name);
+  }));
+
+  it('has a reward Twitch takes: an ASCII title of at most 45 characters, a prompt of at most 200, a price of 1 to 1,000,000,000', () => {
+    const { title, prompt, cost } = REWARDS.magnetron!;
+    expect(title).toMatch(/^[\x20-\x7e]{1,45}$/);
+    expect(prompt.length).toBeLessThanOrEqual(200);
+    expect(cost).toBeGreaterThanOrEqual(1);
+    expect(cost).toBeLessThanOrEqual(1e9);
+  });
+
+  it('targets a random tank from the front half of the tanks still racing, an odd count rounded up', () => {
+    expect([...targetPlaces(0)].sort()).toEqual([0, 1, 2, 3]); // 8 racing: the top 4
+    expect([...targetPlaces(1)].sort()).toEqual([0, 1, 2, 3]); // 7 racing: the top 4
+    expect([...targetPlaces(4)].sort()).toEqual([0, 1]); // 4 racing: the top 2
+    expect([...targetPlaces(5)].sort()).toEqual([0, 1]); // 3 racing: the top 2
+    expect([...targetPlaces(6)]).toEqual([0]); // 2 racing: the leading one
+  });
+
+  it.each([1, 2, 3, 4])('holds its target in the beam, then pulls it about 5 cells back onto a free drivable cell in front of it, unstunned, fulfilled (seed %i)', (seed) => {
+    const race = calm(seed);
+    redeem(race);
+    tickRace(race);
+    expect(race.sounds).toEqual(expect.arrayContaining(['magnetronVoice', 'magnetronBeam']));
+    const turn = race.queue[0]!, r = turn.picks[0]!, at = { x: r.tank!.x, y: r.tank!.y }, from = r.progress;
+    const place = standings(race).findIndex((s) => s.name === r.name);
+    ticks(race, 2 * TICK_HZ - 1);
+    expect([r.tank!.x, r.tank!.y], 'held in the beam').toEqual([at.x, at.y]);
+    expect(race.settlements).toEqual([]);
+    tickRace(race);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'fulfilled' }]);
+    expect(race.feed.at(-1)).toBe(`Vera ▸ MAGNETRON ▸ ${r.name}`);
+    expect(from - r.progress).toBeGreaterThan(3);
+    expect(from - r.progress).toBeLessThan(7);
+    expect(standings(race).findIndex((s) => s.name === r.name)).toBeGreaterThanOrEqual(place);
+    const { cell } = r.tank!;
+    expect(ARENA.blocked[cell.y * ARENA.width + cell.x]).toBe(false);
+    expect(race.racers.filter((o) => o !== r && o.tank!.cell.x === cell.x && o.tank!.cell.y === cell.y)).toEqual([]);
+    // The Magnetron stands about 3 cells further back along the course than the cell it lands on.
+    const stand = courseProgress(race.course, turn.stand!.x, turn.stand!.y, r.next);
+    expect(r.progress - stand).toBeGreaterThan(1.5);
+    expect(r.progress - stand).toBeLessThan(5);
+    expect([r.stunUntil, r.immunityUntil], 'no stun').toEqual([0, 0]);
+    // It flies for a second, then drives on.
+    ticks(race, TICK_HZ);
+    const landed = { x: r.tank!.x, y: r.tank!.y };
+    ticks(race, TICK_HZ);
+    expect([r.tank!.x, r.tank!.y]).not.toEqual([landed.x, landed.y]);
+  });
+
+  it('fizzles, refunded, when its target is shielded at landing, every front-half tank is shielded, or the race ends first', () => {
+    const shieldedLater = calm();
+    redeem(shieldedLater);
+    tickRace(shieldedLater);
+    const r = shieldedLater.queue[0]!.picks[0]!, from = r.progress;
+    r.shieldUntil = shieldedLater.frame + 10 * TICK_HZ;
+    ticks(shieldedLater, 2 * TICK_HZ);
+    expect(shieldedLater.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }]);
+    expect(shieldedLater.feed.at(-1)).toBe('Vera ▸ MAGNETRON · refunded');
+    expect(r.progress).toBeGreaterThanOrEqual(from);
+
+    const allShielded = calm();
+    for (const o of allShielded.racers) o.shieldUntil = Infinity;
+    redeem(allShielded);
+    tickRace(allShielded);
+    expect(allShielded.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }]);
+
+    const ended = calm();
+    redeem(ended);
+    redeem(ended, 'w', 'Wes');
+    tickRace(ended);
+    endRace(ended);
+    expect(ended.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }, { reference: 'w', outcome: 'refunded' }]);
+  });
+
+  it('fizzles, refunded, when no front-half tank has a cell at least a cell behind it to land on', () => {
+    const race = calm();
+    redeem(race);
+    // Under a cell into the course: no cell is a cell behind any of them.
+    for (const r of race.racers) r.progress = 0.5;
+    tickRace(race);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }]);
+  });
+
+  it('picks again at once when its target finishes before it lets go', () => {
+    const race = calm();
+    redeem(race);
+    tickRace(race);
+    const first = race.queue[0]!.picks[0]!;
+    ticks(race, 1.5 * TICK_HZ - 1);
+    first.finishedAt = race.frame; // 1.5 s into the build-up
+    race.timer = race.finishFrames;
+    tickRace(race);
+    const second = race.queue[0]!.picks[0]!;
+    expect(second).not.toBe(first);
+    ticks(race, TICK_HZ / 2);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'fulfilled' }]);
+    // Held only for the rest of the build-up, then its flight: it drives on a second after landing.
+    ticks(race, TICK_HZ);
+    const landed = { x: second.tank!.x, y: second.tank!.y };
+    ticks(race, TICK_HZ / 2);
+    expect([second.tank!.x, second.tank!.y]).not.toEqual([landed.x, landed.y]);
+  });
+
+  it('refunds a redemption while switched off in race setup, in a trial race or outside a race', () => {
+    const race = calm();
+    race.chaos.delete('magnetron');
+    expect(redeem(race)).toEqual({ ok: false, reason: 'switched off' });
+    race.chaos.add('magnetron');
+    endRace(race);
+    expect(redeem(race, 'w')).toEqual({ ok: false, reason: 'not racing' });
+    simulateRace(race, race.course);
+    untilPhase(race, 'racing');
+    expect(redeem(race, 'x')).toEqual({ ok: false, reason: 'not racing' });
+    expect(race.settlements.map((s) => s.reference + ' ' + s.outcome)).toEqual(['v refunded', 'w refunded', 'x refunded']);
+  });
+
+  it('is free from the Twitch extension: held to the viewer cooldown, one waiting per viewer, and never from typed chat', () => {
+    const race = calm();
+    const press = (viewerId: string, via?: 'extension') => chat(race, { viewerId, name: viewerId, text: '!magnetron', ...via ? { via } : {} });
+    expect(press('a')).toEqual({ ok: false, reason: 'ignored' });
+    expect(press('a', 'extension')).toEqual({ ok: true, reason: 'queued' });
+    expect(eventChips(race).map((c) => c.label)).toEqual(['MAGNETRON · a']);
+    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'cooldown 60 s' });
+    expect(say(race, 'a', '!boost').reason).toBe('cooldown 60 s');
+    race.cooldowns.delete('a');
+    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'Magnetron already waiting' });
+    ticks(race, 2 * TICK_HZ + 1); // it lands
+    race.cooldowns.delete('a');
+    expect(press('a', 'extension').ok).toBe(true);
+    expect(race.settlements).toEqual([]); // nothing to settle
+    race.chaos.delete('magnetron');
+    expect(press('b', 'extension')).toEqual({ ok: false, reason: 'ignored' });
+  });
+
+  it('shows on the command board in the join window and ends the command list while racing, while switched on', () => {
+    const race = createRace(course(), 1);
+    openJoinWindow(race, { joinSeconds: 1 });
+    expect(commandBoard(race).at(-1)).toEqual({ heading: 'Channel points', commands: ['Magnetron'] });
+    say(race, 'a', '!rhino', 'Kane');
+    untilPhase(race, 'racing');
+    expect(commandList(race).at(-1)).toBe('Channel points: Magnetron');
+    race.chaos.delete('magnetron');
+    expect(commandList(race).at(-1)).toBe('50 bits: Chronosphere');
+    endRace(race);
+    openJoinWindow(race);
+    expect(commandBoard(race).map((g) => g.heading)).not.toContain('Channel points');
+  });
 });
 
 describe('trial race', () => {
@@ -1154,7 +1556,7 @@ describe('trial race', () => {
     expect(race.phase).toBe('racing');
   });
   it('is a trial race: chat commands do nothing, a redemption is refunded and a cheer waits for the next race', () => {
-    const race = createRace(course(), ARENA, 1);
+    const race = createRace(course(), 1);
     simulateRace(race, race.course);
     untilPhase(race, 'racing');
     expect([commandList(race), hypeLive(race)]).toEqual([[], false]);

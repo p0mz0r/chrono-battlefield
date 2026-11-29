@@ -3,7 +3,7 @@ import { describeInstall, readFromDir } from '../../test/install.js';
 import { mountTheater } from '../ra2/mount.js';
 import { IniFile, type Vfs } from '../ra2/index.js';
 import { MAX_TANKS } from '../race/race.js';
-import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderRhinos, prerenderRocket, prerenderTank } from './rhino.js';
+import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank } from './rhino.js';
 
 const painted = (rgba: Uint8Array | Uint8ClampedArray) => rgba.some((v, i) => i % 4 === 3 && v > 0);
 
@@ -21,11 +21,12 @@ describeInstall('interaction art from the install', () => {
   let vfs: Vfs;
   beforeAll(async () => { vfs = await mountTheater(readFromDir, 'temperate'); });
 
-  it('prerenders the Tesla tank like the Rhino: 32 hull and 32 turret facings', () => {
-    const tesla = prerenderTank(vfs, 'temperate', 'ttnk');
-    expect(tesla.body.frames).toHaveLength(32);
-    expect(tesla.turret.sprite.frames).toHaveLength(32);
-    expect(painted(tesla.body.colorRgba)).toBe(true);
+  it.each(['ttnk', 'tele'])('prerenders the Tesla tank and the Magnetron (%s) like the Rhino: 32 hull and 32 turret facings', (unit) => {
+    const tank = prerenderTank(vfs, 'temperate', unit);
+    expect(tank.body.frames).toHaveLength(32);
+    expect(tank.turret.sprite.frames).toHaveLength(32);
+    expect(painted(tank.body.colorRgba)).toBe(true);
+    expect(painted(tank.turret.sprite.colorRgba)).toBe(true);
   });
 
   it('prerenders a Rhino per house colour from rulesmd [Colors]: enough for a full field, recolouring only the house-colour area', () => {
@@ -51,7 +52,20 @@ describeInstall('interaction art from the install', () => {
     const shades = new Set<number>();
     for (let p = 0; p < a!.length; p += 4) if (a![p + 3] === 255 && (a![p] !== b![p] || a![p + 1] !== b![p + 1])) shades.add(a![p]! << 16 | a![p + 1]! << 8 | a![p + 2]!);
     expect(shades.size).toBeGreaterThan(5);
-  });
+  }, 10_000); // CPU-bound: ~3 s idle, ~6 s under load
+
+  it("prerenders the Magnetron in Yuri's purple, wider than a Rhino", () => {
+    const magnetron = prerenderMagnetron(vfs, 'temperate'), plain = prerenderTank(vfs, 'temperate', 'tele');
+    expect(magnetron.body.frames).toHaveLength(32);
+    expect(magnetron.body.spriteWidth).toBeGreaterThan(prerenderRhinos(vfs, 'temperate')[0]!.body.spriteWidth);
+    // Its house-colour panels, red in the plain unit palette, turn purple: far more blue than green.
+    const purple = (rgba: Uint8Array | Uint8ClampedArray) => { let n = 0; for (let p = 0; p < rgba.length; p += 4) if (rgba[p + 3] && rgba[p + 2]! > rgba[p + 1]! + 40) n++; return n; };
+    expect(purple(magnetron.body.colorRgba)).toBeGreaterThan(purple(plain.body.colorRgba) + 50);
+    // Its emitter sits at the back of the hull (artmd TurretOffset=-100), where a Rhino's turret is mid-hull.
+    // Without the offset its turret's middle is about 10 bounds units ahead of the hull's; 100 leptons back puts it behind.
+    expect(magnetron.turret.pivot[0]).toBeLessThan(-2);
+    expect(Math.abs(prerenderTank(vfs, 'temperate', 'htnk').turret.pivot[0])).toBeLessThan(10);
+  }, 30_000); // prerenders the Magnetron twice and every Rhino colour
 
   it('takes the V3 rocket for the V3 and the Dreadnought missile for the homing missile, each falling back to the other', () => {
     const hiding = (re: RegExp) => ({ openFile: (n: string) => (re.test(n) ? undefined : vfs.openFile(n)) });

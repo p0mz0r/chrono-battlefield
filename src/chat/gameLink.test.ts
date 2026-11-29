@@ -7,7 +7,7 @@ import { twitchSession, type Fetch } from './twitchLogin.js';
 
 const MAP = new TextEncoder().encode('[Map]\nTheater=TEMPERATE\n');
 const OPEN: CellGrid = { width: 20, height: 10, speed: new Array(200).fill(1), level: new Array(200).fill(0), ramp: new Array(200).fill(0), blocked: new Array(200).fill(false), deck: new Array(200).fill(-1) };
-const newRace = () => createRace(loadCourse({ name: 'Test', map: 'test.map', mapHash: mapHash(MAP), source: 'shipped', author: 'tests', link: '', startGrid: [[1, 1], [1, 3], [1, 5], [1, 7], [3, 1], [3, 3], [3, 5], [3, 7], [5, 1], [5, 3]], waypoints: [[10, 2]], laps: [], finish: [18, 2], bridges: [] }, MAP, OPEN), OPEN, 1);
+const newRace = () => createRace(loadCourse({ name: 'Test', map: 'test.map', mapHash: mapHash(MAP), source: 'shipped', author: 'tests', link: '', startGrid: [[1, 1], [1, 3], [1, 5], [1, 7], [3, 1], [3, 3], [3, 5], [3, 7], [5, 1], [5, 3]], waypoints: [[10, 2]], laps: [], finish: [18, 2], bridges: [] }, MAP, OPEN), 1);
 /** House colours as the course art gives them: index 0 dark red, 1 a black that reads lifted toward white. */
 const COLOURS = [0xc00000, 0x000000, 0x00ff00, 0x0000ff, 0xffff00, 0xff00ff, 0x00ffff, 0x808080, 0xffffff, 0x804000];
 
@@ -64,7 +64,7 @@ const tick = (seconds: number) => { for (let n = 0; n < seconds * TICK_HZ; n++) 
 describe('game link', () => {
   it('opens a socket to the backend with the operator\'s Twitch login, and sends a snapshot as it opens', () => {
     expect([last().url, last().protocols]).toEqual(['wss://backend.test/game', ['rhino-game', 'acc-1']]);
-    expect(last().snapshots()).toEqual([{ show: true, phase: 'idle', countdown: 0, field: 0, interactions: ['boost', 'shield', 'missile', 'v3', 'tesla'], paid: ['chronosphere', 'kirov', 'desolator'], armed: false, racers: [] }]);
+    expect(last().snapshots()).toEqual([{ show: true, phase: 'idle', countdown: 0, field: 0, interactions: ['boost', 'shield', 'missile', 'v3', 'tesla'], paid: ['chronosphere', 'kirov', 'desolator', 'magnetron'], armed: false, racers: [] }]);
   });
 
   it('sends a change at most once a second', async () => {
@@ -113,6 +113,15 @@ describe('game link', () => {
     const replies = last().sent.map((data) => JSON.parse(data)).filter((m) => m.type === 'reply');
     expect(replies).toEqual([{ type: 'reply', id: 'r1', result: { ok: true, reason: 'joined as Kane' } }, { type: 'reply', id: 'r2', result: { ok: false, reason: 'ignored' } }]);
     expect([race.racers.map((r) => [r.viewerId, r.name]), race.chatLog]).toEqual([[['twitch:1', 'Kane']], []]);
+  });
+
+  it('plays a purchase as an extension cheer for its event, even switched off, carried to the next race with no viewer racing', () => {
+    race.chaos.delete('kirov');
+    last().onmessage?.({ data: JSON.stringify({ type: 'bits', id: 'b1', userId: '1', name: 'Kane', event: 'kirov' }) });
+    last().onmessage?.({ data: JSON.stringify({ type: 'bits', id: 'b2', userId: '1', name: 'Kane', event: 'nuke' }) });
+    const replies = last().sent.map((data) => JSON.parse(data)).filter((m) => m.type === 'reply');
+    expect(replies).toEqual([{ type: 'reply', id: 'b1', result: { ok: true, reason: 'next race' } }, { type: 'reply', id: 'b2', result: { ok: false, reason: 'ignored' } }]);
+    expect(race.carried.map((t) => [t.event, t.by, t.viewerId, t.cheer, t.extension])).toEqual([['kirov', 'Kane', 'twitch:1', true, true]]);
   });
 
   it('hides the rail during a trial race', async () => {

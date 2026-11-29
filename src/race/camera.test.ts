@@ -21,7 +21,7 @@ const LOOP: CourseFile = {
 };
 
 function race(seed = 1, viewers = ['Kane', 'Kara', 'Yuri']): Race {
-  const r = createRace(loadCourse(LOOP, MAP, ARENA), ARENA, seed);
+  const r = createRace(loadCourse(LOOP, MAP, ARENA), seed);
   openJoinWindow(r, { joinSeconds: 1 });
   for (const name of viewers) chat(r, { viewerId: name, name, text: '!rhino' });
   return r;
@@ -168,6 +168,16 @@ describe('director camera', () => {
     expect(step().reason).not.toBe('Desolator by Vera');
   });
 
+  it('holds on the Magnetron\'s target from its turn through its flight back, and 3 s after it lets go', () => {
+    const { r, step } = calm();
+    paid(r, { viewerId: 'v', name: 'Vera', event: 'magnetron', via: 'redemption', reference: 'r1' });
+    let shot: Shot;
+    do expect(shot = step()).toMatchObject({ racer: (r.queue[0] ?? r.landed)!.picks[0], reason: 'Magnetron by Vera' });
+    while (r.queue.length);
+    expect(step(3 * TICK_HZ - 1)).toBe(shot);
+    expect(step().reason).not.toBe('Magnetron by Vera');
+  });
+
   it('cuts by key to the tank in a place, follows that tank, holds it 7 s, and ignores a place nobody holds', () => {
     const { r, step } = calm();
     step();
@@ -239,7 +249,7 @@ describe('standings header lap', () => {
   });
 
   it('has no lap for a course without a lap section', () => {
-    const r = createRace(loadCourse({ ...LOOP, laps: [] }, MAP, ARENA), ARENA, 1);
+    const r = createRace(loadCourse({ ...LOOP, laps: [] }, MAP, ARENA), 1);
     expect(currentLap(r)).toBeUndefined();
   });
 });

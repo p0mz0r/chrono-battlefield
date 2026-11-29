@@ -36,6 +36,13 @@ it('refuses other files, a map that does not match, and a missing or different i
   await expect(readCourseFile('old.rhino-course.json', exportCourse(other), installMaps)).rejects.toThrow('needs the install map Hills.mmx');
 });
 
+it('keeps war factories in exported courses and rejects a malformed one', async () => {
+  const withFactories = { ...course('install', install), factories: [[4, 6], [8, 1]] as [number, number][] };
+  expect((await readCourseFile('wf.rhino-course.json', exportCourse(withFactories), installMaps)).course.factories).toEqual([[4, 6], [8, 1]]);
+  const bad = { ...withFactories, factories: [[4, -1]] as [number, number][] };
+  await expect(readCourseFile('bad.rhino-course.json', exportCourse(bad), installMaps)).rejects.toThrow('not a Rhino Race course file');
+});
+
 it('keeps forks in exported courses and rejects malformed fork references', async () => {
   const withFork = course('install', install);
   withFork.waypoints.push([4, 2]);

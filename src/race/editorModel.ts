@@ -1,6 +1,6 @@
 import type { CellGrid } from '../battlefield/grid.js';
 import { drivable, findRoute, STEPS } from '../movement/index.js';
-import { loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './course.js';
+import { FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './course.js';
 
 /** The editor's working copy: a new course has no finish until the course maker places one. */
 export type CourseDraft = Omit<CourseFile, 'finish'> & { finish?: CourseFile['finish'] };
@@ -74,11 +74,37 @@ export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, grid: CellG
       // Rhino Speed=6, GameSpeedBias=1.6, 30 Hz; add a modest turn allowance.
       seconds += Math.hypot(b.x - a.x, b.y - a.y) * 256 / (Math.floor(6 * 256 / 100) * 1.6 * 30 * (b.deck ? 1 : grid.speed[i]!)) * 1.15;
     }
+    errors.push(...factoryErrors(file, grid));
     return { errors, course, seconds, suggestedBridges: crossedBridges(grid, [course.line, ...[...course.forks.values()].map((fork) => fork.line)]) };
   } catch (error) {
-    errors.push((error as Error).message);
+    errors.push((error as Error).message, ...factoryErrors(file, grid));
     return { errors, suggestedBridges: [] };
   }
+}
+
+/**
+ * Where war factories have no room: each foundation must fit on the map on flat, clear drivable ground off bridges, overlap
+ * no other factory and stay off the start cells and finish area. A factory is a building, so the ideal line routes round it.
+ */
+function factoryErrors(file: CourseFile, grid: CellGrid): string[] {
+  const errors: string[] = [], taken = new Set<number>(), w = grid.width;
+  const onCourse = new Set([...file.startGrid.map(([x, y]) => y * w + x), ...finishAreaOf(grid, { x: file.finish[0], y: file.finish[1] })]);
+  for (const [n, [x, y]] of (file.factories ?? []).entries()) {
+    const label = `War factory ${n + 1}`, cells = factoryCells(grid, { x, y });
+    if (x + FACTORY_SIZE[0] > w || y + FACTORY_SIZE[1] > grid.height) { errors.push(`${label} does not fit on the map.`); continue; }
+    if (cells.some((i) => taken.has(i))) errors.push(`${label} overlaps another.`);
+    else if (cells.some((i) => !drivable(grid, i % w, Math.floor(i / w)) || grid.bridge[i]! >= 0 || grid.deck[i]! >= 0)) errors.push(`${label} needs clear drivable ground.`);
+    else if (cells.some((i) => grid.ramp[i] || grid.level[i] !== grid.level[cells[0]!])) errors.push(`${label} needs flat ground.`);
+    else if (cells.some((i) => onCourse.has(i))) errors.push(`${label} is on the course.`);
+    for (const i of cells) taken.add(i);
+  }
+  // Its terror drones drive out of the door, which no factory may stand in front of.
+  for (const [n, [x, y]] of (file.factories ?? []).entries()) {
+    const door = factoryDoor({ x, y }), i = door.y * w + door.x;
+    if (x + FACTORY_SIZE[0] > w || y + FACTORY_SIZE[1] > grid.height) continue;
+    if (!drivable(grid, door.x, door.y) || grid.deck[i]! >= 0 || taken.has(i)) errors.push(`War factory ${n + 1} needs a clear way out on its east side.`);
+  }
+  return errors.sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]));
 }
 
 /** Undo history of draft snapshots; typing in one text field is one step, not one per key. */

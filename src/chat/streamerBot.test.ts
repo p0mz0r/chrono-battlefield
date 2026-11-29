@@ -6,7 +6,7 @@ import { connectStreamerBot } from './streamerBot.js';
 
 const MAP = new TextEncoder().encode('[Map]\nTheater=TEMPERATE\n');
 const OPEN: CellGrid = { width: 20, height: 10, speed: new Array(200).fill(1), level: new Array(200).fill(0), ramp: new Array(200).fill(0), blocked: new Array(200).fill(false), deck: new Array(200).fill(-1) };
-const newRace = () => createRace(loadCourse({ name: 'Test', map: 'test.map', mapHash: mapHash(MAP), source: 'shipped', author: 'tests', link: '', startGrid: [[1, 1], [1, 3], [1, 5]], waypoints: [[10, 2]], laps: [], finish: [18, 2], bridges: [] }, MAP, OPEN), OPEN, 1);
+const newRace = () => createRace(loadCourse({ name: 'Test', map: 'test.map', mapHash: mapHash(MAP), source: 'shipped', author: 'tests', link: '', startGrid: [[1, 1], [1, 3], [1, 5]], waypoints: [[10, 2]], laps: [], finish: [18, 2], bridges: [] }, MAP, OPEN), 1);
 
 /** Stands in for Streamer.bot's WebSocket server: one per connection attempt. */
 class FakeSocket {
@@ -43,7 +43,7 @@ afterEach(() => { source.close(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const redeem = (title: string, redemptionId = 'red-1') => last().event('Twitch', 'RewardRedemption', { redemptionId, reward: { id: 'rew-1', title }, user: { id: '7', login: 'vera', name: 'Vera' } });
 
 describe('Streamer.bot chat source', () => {
-  // Paid events have no rewards now (#184): two stand-ins for the channel-point rewards to come.
+  // Two stand-in rewards beside the Magnetron, for paid events that are cheers only (#184).
   beforeAll(() => { Object.assign(REWARDS, { kirov: { title: 'Test Kirov', prompt: 'A test reward.' }, desolator: { title: 'Test Desolator', prompt: 'Another.' } }); });
   afterAll(() => { delete REWARDS.kirov; delete REWARDS.desolator; });
 
@@ -57,6 +57,21 @@ describe('Streamer.bot chat source', () => {
     source = connectStreamerBot(race, { Socket: FakeSocket });
     last().open();
     expect(source.online()).toBe(true);
+  });
+
+  it("can't list the channel's rewards: one is missing until the operator says they made it, or it is redeemed", () => {
+    source.close();
+    source = connectStreamerBot(race, { Socket: FakeSocket });
+    expect(source.missingRewards!(), 'unknown until connected').toBeUndefined();
+    last().open();
+    expect(source.missingRewards!()).toEqual(['magnetron', 'kirov', 'desolator']);
+    void source.makeReward!('kirov', 100);
+    redeem('magnetron ');
+    expect(source.missingRewards!()).toEqual(['desolator']);
+    source.close();
+    source = connectStreamerBot(race, { Socket: FakeSocket });
+    last().open();
+    expect(source.missingRewards!(), 'remembered across a reload').toEqual(['desolator']);
   });
 
   it('subscribes to chat on every platform and Twitch redemptions and cheers', () => {
