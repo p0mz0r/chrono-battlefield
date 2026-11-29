@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,7 @@ func fakeRelease(t *testing.T, exe, sums string) string {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /releases/download/v0.2.0/rhino-race.exe", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(exe)) })
 	mux.HandleFunc("GET /releases/download/v0.2.0/SHA256SUMS.txt", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(sums)) })
+	mux.HandleFunc("GET /releases/download/v0.2.0/RELEASE-NOTES.txt", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(fakeNotes)) })
 	gh := httptest.NewServer(mux)
 	t.Cleanup(gh.Close)
 	return gh.URL + "/releases"
@@ -133,5 +135,38 @@ func TestNewerOnlyForAStrictlyGreaterTag(t *testing.T) {
 		if got := newer(c.tag, c.current); got != c.want {
 			t.Errorf("newer(%q, %q) = %v, want %v", c.tag, c.current, got, c.want)
 		}
+	}
+}
+
+// RELEASE-NOTES.txt as tools/release.mjs writes it: every version, newest first, CRLF.
+const fakeNotes = "RHINO RACE RELEASE NOTES\r\n\r\nVersion 0.2.0\r\n- Two\r\n\r\nVersion 0.1.1\r\n- One\r\n\r\nVersion 0.1.0\r\n- First\r\n"
+
+func TestReleaseNotesShowEveryVersionSinceTheInstalledOne(t *testing.T) {
+	base := fakeRelease(t, "new exe", "")
+	if got, want := releaseNotes(base, "v0.2.0", "0.1.0"), "Version 0.2.0\n- Two\n\nVersion 0.1.1\n- One"; got != want {
+		t.Errorf("from 0.1.0:\n%s\nwant:\n%s", got, want)
+	}
+	if got, want := releaseNotes(base, "v0.2.0", "0.1.1"), "Version 0.2.0\n- Two"; got != want {
+		t.Errorf("from 0.1.1:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestLongReleaseNotesAreCutWithALink(t *testing.T) {
+	notes := "Version 0.2.0\n" + strings.Repeat("- a line\n", 30)
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(notes)) }))
+	defer gh.Close()
+	lines := strings.Split(releaseNotes(gh.URL+"/releases", "v0.2.0", "0.1.0"), "\n")
+	if len(lines) != maxNoteLines+1 || lines[len(lines)-1] != "…and more: "+gh.URL+"/releases/tag/v0.2.0" {
+		t.Errorf("%d lines, last %q; want %d lines and the release link", len(lines), lines[len(lines)-1], maxNoteLines+1)
+	}
+}
+
+// No notes: the popup asks as it did before them.
+func TestMissingReleaseNotesAreEmpty(t *testing.T) {
+	if got := releaseNotes(fakeRelease(t, "new exe", ""), "v0.3.0", "0.1.0"); got != "" {
+		t.Errorf("no asset: %q, want empty", got)
+	}
+	if got := releaseNotes("http://127.0.0.1:1/releases", "v0.2.0", "0.1.0"); got != "" {
+		t.Errorf("offline: %q, want empty", got)
 	}
 }

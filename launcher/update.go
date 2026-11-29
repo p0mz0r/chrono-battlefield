@@ -46,6 +46,47 @@ func newer(tag, current string) bool {
 	return false
 }
 
+// The most lines of notes in the update box: MessageBoxW can't scroll.
+const maxNoteLines = 15
+
+// releaseNotes returns what's new since current, from tag's RELEASE-NOTES.txt (every version, newest first, each
+// under a "Version X.Y.Z" line): the sections newer than current, cut to maxNoteLines with a link to the release.
+// "" when there are none or they can't be read, so the box asks as it did without them.
+func releaseNotes(base, tag, current string) string {
+	client := http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get(base + "/download/" + tag + "/RELEASE-NOTES.txt")
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ""
+	}
+	text, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+	var lines []string
+	keep := false
+	for _, line := range strings.Split(string(text), "\n") {
+		line = strings.TrimRight(line, "\r ")
+		if v, ok := strings.CutPrefix(line, "Version "); ok && parseVersion(v) != nil {
+			keep = newer("v"+v, current)
+		}
+		if keep {
+			lines = append(lines, line)
+		}
+	}
+	cut := len(lines) > maxNoteLines
+	if cut {
+		lines = lines[:maxNoteLines]
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if cut {
+		lines = append(lines, "…and more: "+base+"/tag/"+tag)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // install downloads tag's rhino-race.exe, checks it against the release's SHA256SUMS.txt and swaps it in for exe,
 // which stays beside it as .old (Windows lets a running exe be renamed, not overwritten). On any error exe is
 // left as it was.
