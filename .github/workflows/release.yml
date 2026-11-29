@@ -21,7 +21,8 @@ jobs:
           go-version-file: launcher/go.mod
       - run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")" || { echo "Tag $GITHUB_REF_NAME is not v + package.json's version"; exit 1; }
         shell: bash
-      - run: tr -d '\r' < RELEASE-NOTES.md | grep -qx "## ${GITHUB_REF_NAME#v}" || { echo "RELEASE-NOTES.md has no '## ${GITHUB_REF_NAME#v}': rename Unreleased to it"; exit 1; }
+      - run: |
+          tr -d '\r' < RELEASE-NOTES.md | grep -qx "## ${GITHUB_REF_NAME#v}" || { echo "RELEASE-NOTES.md has no '## ${GITHUB_REF_NAME#v}': rename Unreleased to it"; exit 1; }
         shell: bash
       - run: npm ci
       - run: npm test
