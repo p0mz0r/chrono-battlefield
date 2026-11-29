@@ -87,7 +87,7 @@ dialog.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" a
     <p>Click into the game window first; the keys work while it has focus.</p>
     <dl class="keylist">
       <dt><kbd>S</kbd></dt><dd>Race setup: course, timers, audience interactions, course import</dd>
-      <dt><kbd>Enter</kbd></dt><dd>Start: opens the join window, viewers join with !rhino</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Start: opens the join window, viewers join with !rhino; again to start now</dd>
       <dt><kbd>P</kbd></dt><dd>Pause / resume</dd>
       <dt><kbd>E</kbd> <kbd>E</kbd></dt><dd>End or cancel the race (twice within three seconds)</dd>
       <dt><kbd>C</kbd></dt><dd>Camera: Overview (drag to pan, wheel to zoom) / Director</dd>
@@ -360,7 +360,7 @@ export function showSetup(problems: string[] = [], at?: Step) {
   else chip('.twitch-chip', `Logged in as ${login}`, 'ok');
   $('.twitch-status').textContent = !login ? `Log in once as the channel that streams.${rewards.length ? ` The game then asks the price of each of its channel-point rewards and creates it.` : ''}`
     : missing.length ? `Logged in as ${login}. Rewards not created yet: ${missing.join(', ')}. The game asks their price between races.`
-    : `Logged in as ${login}.${rewards.length ? ` The game's rewards are created: change their cost or turn them on or off in Twitch's dashboard.` : ''}`;
+    : `Logged in as ${login}.${rewards.length ? ` The game's rewards are created: change their cost in Twitch's dashboard. The game shows them only while a race runs.` : ''}`;
   if (login) $('.twitch-status').textContent += ' Logging out also stops Twitch-direct chat.';
   report(problems);
   render();

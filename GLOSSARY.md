@@ -37,7 +37,7 @@ Race setup's on/off switches for the hype meter (and with it the nuke) and for e
 _Avoid_: Chaos meter, event settings
 
 **Join window**:
-The opening phase of a race, started by the operator, during which viewers can join as racers; it closes when its time runs out or the field is full, and nobody joins after it closes.
+The opening phase of a race, started by the operator, during which viewers can join as racers; it closes when its time runs out, the field is full or the operator starts the race early, and nobody joins after it closes.
 _Avoid_: Lobby, registration, starting countdown
 
 **Start countdown**:
@@ -219,7 +219,7 @@ The operator's one login to their Twitch channel, made off stream in setup, whic
 _Avoid_: Token, auth, account link
 
 **Redemption**:
-A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown. The game's one reward is the Magnetron: Twitch direct creates it at the price the operator names when the game first asks; with Streamer.bot the operator makes it by hand. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded.
+A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown. The game's one reward is the Magnetron: Twitch direct creates it at the price the operator names when the game first asks; with Streamer.bot the operator makes it by hand. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
 _Avoid_: Reward, purchase, chat command
 
 **Settlement**:

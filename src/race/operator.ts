@@ -1,7 +1,7 @@
 import { readInstall } from '../install/read.js';
 import type { CourseFile } from './course.js';
 import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse } from './courseFile.js';
-import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, simulateRace, type Race } from './race.js';
+import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, simulateRace, startNow, type Race } from './race.js';
 import type { Volume } from '../audio.js';
 import type { CameraMode } from './view.js';
 import type { RaceForms } from '../install/wizard.js';
@@ -68,7 +68,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     <section><h2>Timers</h2><div class="timers"><label>Join window <input name="join" type="number" min="1" step="1"> s</label><label>Finish timer <input name="finish" type="number" min="1" step="1"> s</label></div></section>
     <section><h2>Audience interactions <b class="count"></b></h2><fieldset name="verbs" class="tiles" aria-label="Audience interactions"></fieldset></section>
     <section><h2>Chaos <b class="count"></b></h2><fieldset name="chaos" class="tiles" aria-label="Chaos"></fieldset></section>
-    </div><footer><span class="keys"><kbd>S</kbd> race setup <kbd>P</kbd> pause <kbd>E E</kbd> end <kbd>C</kbd> camera <kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> cut to place <kbd>M</kbd> mute <kbd>−</kbd> <kbd>+</kbd> volume <kbd>F2</kbd> setup</span>
+    </div><footer><span class="keys"><kbd>Enter</kbd> again starts now <kbd>S</kbd> race setup <kbd>P</kbd> pause <kbd>E E</kbd> end <kbd>C</kbd> camera <kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> cut to place <kbd>M</kbd> mute <kbd>−</kbd> <kbd>+</kbd> volume <kbd>F2</kbd> setup</span>
     <button type="button" name="import">Import courses…</button><button type="button" class="primary" name="start">Start race <kbd>Enter</kbd></button></footer></div></div>
     <div class="panel setup courses" hidden><div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>Courses</h1></header><div class="scroll race-form">
     <section><h2>Import</h2><label>Course files (.rhino-course.json) <input name="files" type="file" multiple accept=".json"></label><div class="messages report" role="status"></div></section>
@@ -228,6 +228,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   const act = (action: string) => {
     const now = performance.now();
     if (action === 'setup' && ['idle', 'results', 'cancelled'].includes(race.phase)) { root.hidden = false; showCourses(false); prompt.textContent = ''; }
+    else if (action === 'start' && race.phase === 'join') startNow(race);
     else if (action === 'start') start();
     else if (action === 'pause' && ['join', 'countdown', 'racing'].includes(race.phase)) race.paused = !race.paused;
     else if (action === 'end' && ['join', 'countdown', 'racing'].includes(race.phase)) {

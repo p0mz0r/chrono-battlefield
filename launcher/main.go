@@ -50,8 +50,16 @@ func main() {
 	// Before the window opens, so it never asks during a race; offline or failing, it starts as it is (#211).
 	os.Remove(exe + ".old") // left by the last update; still locked while that exe exits, then gone next start
 	if version != "dev" {
-		if tag, err := latestTag(releases); err == nil && newer(tag, version) &&
-			messageBox("Version "+strings.TrimPrefix(tag, "v")+" is available. Update now?", mbYesNo|mbIconQuestion) == idYes {
+		ask := func(tag string) bool {
+			question := "Version " + strings.TrimPrefix(tag, "v") + " is available."
+			if notes := releaseNotes(releases, tag, version); notes != "" {
+				question += "\n\n" + notes + "\n\n"
+			} else {
+				question += " "
+			}
+			return messageBox(question+"Update now?", mbYesNo|mbIconQuestion) == idYes
+		}
+		if tag, err := latestTag(releases); err == nil && newer(tag, version) && ask(tag) {
 			err := install(releases, tag, exe)
 			if err == nil {
 				listener.Close() // the new exe takes the port

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
-import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, simulateRace, standings, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
+import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
@@ -443,6 +443,29 @@ describe('joining', () => {
     ticks(empty, TICK_HZ);
     expect(empty.phase).toBe('idle');
     expect(standings(empty)).toEqual([]);
+  });
+
+  it('starts early on the operator\'s word: the same 3-2-1 as the timer, idle with nobody joined, not while paused or outside join', () => {
+    const race = createRace(course(), ARENA, 1);
+    startNow(race);
+    expect(race.phase).toBe('idle');
+    openJoinWindow(race);
+    say(race, 'twitch:1', '!rhino', 'Kane');
+    race.paused = true;
+    startNow(race);
+    expect(race.phase).toBe('join');
+    race.paused = false;
+    startNow(race);
+    expect(race.phase).toBe('countdown');
+    expect(secondsLeft(race)).toBe(3);
+    expect(standings(race)).toHaveLength(8);
+    startNow(race);
+    expect(secondsLeft(race)).toBe(3);
+
+    const empty = createRace(course(), ARENA, 1);
+    openJoinWindow(empty);
+    startNow(empty);
+    expect(empty.phase).toBe('idle');
   });
 
   it('closes the join window when 10 have joined and suffixes colliding names with #2', () => {

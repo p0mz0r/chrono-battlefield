@@ -366,7 +366,7 @@ export function chat(race: Race, line: ChatLine): ChatResult {
     for (let n = 2, base = name; taken(name); n++) name = `${base}#${n}`;
     race.racers.push(racer(race, name, line.viewerId));
     race.sounds.push('ready');
-    if (race.racers.length === MAX_TANKS) closeJoinWindow(race);
+    if (race.racers.length === MAX_TANKS) closeJoinWindow(race); // every course has exactly MAX_TANKS start cells
     return { ok: true, reason: `joined as ${name}` };
   }
   if (race.phase !== 'racing' || !race.enabled.has(verb)) return IGNORED;
@@ -881,6 +881,11 @@ function closeJoinWindow(race: Race) {
   });
   race.phase = 'countdown';
   race.timer = 3 * TICK_HZ;
+}
+
+/** Operator: closes the join window now instead of when its timer runs out (ignored while paused). */
+export function startNow(race: Race): void {
+  if (race.phase === 'join' && !race.paused) closeJoinWindow(race);
 }
 
 /** A trial race (setup, course editor): ends any race, then races `course` with bots alone, one per start cell up to `bots`, straight to 3-2-1. */

@@ -52,7 +52,7 @@ describeInstall('interaction art from the install', () => {
     const shades = new Set<number>();
     for (let p = 0; p < a!.length; p += 4) if (a![p + 3] === 255 && (a![p] !== b![p] || a![p + 1] !== b![p + 1])) shades.add(a![p]! << 16 | a![p + 1]! << 8 | a![p + 2]!);
     expect(shades.size).toBeGreaterThan(5);
-  }, 30_000); // ten colours, nine tilts each: about 5 s alone, more beside the rest of the suite
+  }, 10_000); // CPU-bound: ~3 s idle, ~6 s under load
 
   it("prerenders the Magnetron in Yuri's purple, wider than a Rhino", () => {
     const magnetron = prerenderMagnetron(vfs, 'temperate'), plain = prerenderTank(vfs, 'temperate', 'tele');
