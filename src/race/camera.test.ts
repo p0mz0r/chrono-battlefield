@@ -168,6 +168,16 @@ describe('director camera', () => {
     expect(step().reason).not.toBe('Desolator by Vera');
   });
 
+  it('holds on the Magnetron\'s target from its turn through its flight back, and 3 s after it lets go', () => {
+    const { r, step } = calm();
+    paid(r, { viewerId: 'v', name: 'Vera', event: 'magnetron', via: 'redemption', reference: 'r1' });
+    let shot: Shot;
+    do expect(shot = step()).toMatchObject({ racer: (r.queue[0] ?? r.landed)!.picks[0], reason: 'Magnetron by Vera' });
+    while (r.queue.length);
+    expect(step(3 * TICK_HZ - 1)).toBe(shot);
+    expect(step().reason).not.toBe('Magnetron by Vera');
+  });
+
   it('cuts by key to the tank in a place, follows that tank, holds it 7 s, and ignores a place nobody holds', () => {
     const { r, step } = calm();
     step();

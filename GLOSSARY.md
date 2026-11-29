@@ -141,7 +141,7 @@ A paid event or chat-wide event: a spectacle that hits the leading tank, a rando
 _Avoid_: Superweapon, ultimate
 
 **Paid event**:
-A big event one viewer sets off with a cheer; never with a redemption or a chat command. A cheer in chat sets off the paid event whose fixed price it matches exactly: 10 bits Desolator, 20 Kirov airship, 50 Chronosphere; any other amount sets off nothing. One from the Twitch extension sets off the paid event bought.
+A big event one viewer sets off with a cheer or, for the Magnetron, a redemption; never with a chat command. A cheer in chat sets off the paid event whose fixed price it matches exactly: 10 bits Desolator, 20 Kirov airship, 50 Chronosphere; any other amount sets off nothing. One from the Twitch extension sets off the paid event bought. The Magnetron takes channel points, and is free from the Twitch extension's button.
 _Avoid_: Channel-point event, bits event
 
 **Chat-wide event**:
@@ -167,6 +167,14 @@ _Avoid_: Zeppelin, blimp, airstrike
 **Desolator**:
 A paid event that leaves radiation on the ideal line just ahead of the leading tank for about 15 s.
 _Avoid_: Rad cannon, slow trap
+
+**Magnetron**:
+A paid event set off by a redemption of the game's Magnetron reward, or for free from the Twitch extension's button (held to the viewer cooldown, one waiting per viewer): a Yuri Magnetron appears behind a random tank from the front half of the tanks still racing, an odd count rounded up, holds it in its beam through the build-up, then lets it go into a **Pull**. A target that finishes first is replaced at once; a shielded target, or none with somewhere to land, fizzles it.
+_Avoid_: Magnet, tractor beam, grab
+
+**Pull**:
+The Magnetron's move: the tank is lifted where it stands and flies about 5 cells back along the course through the air, landing on a free drivable cell at least a cell behind where it was, a few cells in front of the Magnetron, and drives on. Unlike a **Knockback** it comes with no stun and never slides over the ground; a shield blocks it. A tank on a bridge lands as a knocked-back one would.
+_Avoid_: Knockback, yank, tow
 
 **Chronosphere**:
 A paid event that swaps the places of two random tanks still racing, one from the front half of them in the standings and one from the back half. A cheer-paid one with no valid pair tries again 10 s later, keeping its place in the queue.
@@ -211,7 +219,7 @@ The operator's one login to their Twitch channel, made off stream in setup, whic
 _Avoid_: Token, auth, account link
 
 **Redemption**:
-A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, never a paid event, and not held to the viewer cooldown. The game has no rewards yet; redemptions of the Kirov, Desolator and Chronosphere rewards it had before paid events became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
+A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown. The game's one reward is the Magnetron: Twitch direct creates it at the price the operator names when the game first asks; with Streamer.bot the operator makes it by hand. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
 _Avoid_: Reward, purchase, chat command
 
 **Settlement**:
@@ -223,11 +231,11 @@ A viewer spending bits to set off a paid event; in chat, the exact amount picks 
 _Avoid_: Bits, donation, redemption
 
 **Command list**:
-The subtle on-screen list of the chat commands available right now while racing; a chat command not on it is ignored silently. During the join window the **Command board** takes its place. While racing it ends with the cheer price of each paid event switched on, such as `10 bits: Desolator`.
+The subtle on-screen list of the chat commands available right now while racing; a chat command not on it is ignored silently. During the join window the **Command board** takes its place. While racing it ends with the cheer price of each paid event switched on, such as `10 bits: Desolator`, then each channel-point reward switched on, such as `Channel points: Magnetron`.
 _Avoid_: Help, menu
 
 **Command board**:
-The big panel on stream during the join window, readable on a phone, that lists every chat command race setup leaves on, grouped by who can use it: `!rhino` to join, then those for racers, then those for any viewer. All but `!rhino` work only once the race is running. With the Twitch extension switched on, it also points viewers to it.
+The big panel on stream during the join window, readable on a phone, that lists every chat command race setup leaves on, grouped by who can use it: `!rhino` to join, then those for racers, then those for any viewer, then the channel-point rewards switched on. All but `!rhino` work only once the race is running. With the Twitch extension switched on, it also points viewers to it.
 _Avoid_: Help screen, command menu
 
 **Interaction feed**:

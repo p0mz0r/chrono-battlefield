@@ -1,4 +1,4 @@
-import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderRhinos, prerenderRocket, prerenderTank, type RhinoArt } from './assets/rhino.js';
+import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank, type RhinoArt } from './assets/rhino.js';
 import type { Battlefield } from './battlefield/import.js';
 import type { ObjectImage } from './battlefield/objects.js';
 import { importBattlefield } from './battlefield/import.js';
@@ -21,8 +21,9 @@ export interface CourseArt {
   rhinos: (Tank & { rgb: number })[];
   /** Every Rhino's ground shadow, the same in every colour, laid out like its hull. */
   rhinoShadow: Sprite;
-  /** The Tesla strike's tank, prerendered like the Rhino. */
+  /** The Tesla strike's tank, prerendered like the Rhino, and the Magnetron (`tele`), bigger and in Yuri's purple. */
   tesla: Tank;
+  magnetron: Tank;
   /** The V3 rocket and the homing missile (Dreadnought missile), 32 facings each. */
   v3: Sprite;
   missile: Sprite;
@@ -92,6 +93,7 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       rhinos: Promise.all(rhinos.map(async (r) => ({ ...await tank(r), rgb: r.rgb }))),
       rhinoShadow: sprite(rhinos[0]!.shadow),
       tesla: tank(prerenderTank(vfs, map.theater, 'ttnk')),
+      magnetron: tank(prerenderMagnetron(vfs, map.theater)),
       v3: sprite(prerenderRocket(vfs, map.theater, 'v3rocket')),
       missile: sprite(prerenderRocket(vfs, map.theater, 'dmisl')),
       warpOut: sprite(prerenderAnim(vfs, 'chronofd')),

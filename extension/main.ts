@@ -1,5 +1,5 @@
 import { GAME_LINK_URL } from '../src/chat/gameLink.js';
-import { CHEER_PRICES, PAID_TITLES, type ChatResult, type PaidEvent } from '../src/race/race.js';
+import { CHEER_PRICES, PAID_TITLES, type ChatResult, type CheerEvent } from '../src/race/race.js';
 import { hear, isPersonal, rail, TILES, type Action, type Cooldown, type Heard, type PersonalReply, type Rail, type Reply } from './rail.js';
 
 /** The parts of Twitch's extension helper the rail uses. */
@@ -38,7 +38,7 @@ const ring = (c: Cooldown) => `<div class="cdslot"><div class="ring" style="anim
 /** A failed press, under the top tile. */
 const fail = (failure: string | undefined) => failure ? `<div class="fail">${escape(failure)}</div>` : '';
 /** A big event for Bits: the event and its price, the SKU in `data-bits`. Never "cheer", "buy" or "spend" (#187). */
-const bitsTile = (e: PaidEvent) => `<button type="button" class="bits" data-bits="${e}">${PAID_TITLES[e]}<small>${CHEER_PRICES[e]} Bits</small></button>`;
+const bitsTile = (e: CheerEvent) => `<button type="button" class="bits" data-bits="${e}">${PAID_TITLES[e]}<small>${CHEER_PRICES[e]} Bits</small></button>`;
 const labels = (actions: Action[]) => actions.map((a) => `${TILES[a][0]} ${TILES[a][1]}`).join(', ');
 /** A house colour from the snapshot, only if it is one: it lands in a style attribute. */
 const colour = (css: string) => /^#[0-9a-f]{6}$/i.test(css) ? css : '#fff';
@@ -61,13 +61,15 @@ function html(r: Rail): string {
       + fail(r.failure) + (r.nuke ? tile('nuke') : '')
       + (cooldown ? ring(cooldown) : '')
       + tiles(ownTank, r.back) + (ownTank.length && randomTank.length ? '<div class="sep"></div>' : '') + tiles(randomTank, r.back)
+      + (r.magnetron ? `<div class="sep"></div>${tile('magnetron', r.back)}` : '')
       + (bits.length ? '<div class="sep"></div>' : '') + bits.map(bitsTile).join('');
     card = `<h3>${place ? `${place} of ${r.field} · ${progress}` : 'Race on'}</h3>`
       + (r.nuke ? '<p>☢ Nuke: the hype meter is armed.</p>' : '')
       + (cooldown ? `<p class="cd">${caption(cooldown).join(' ')} · next in ${seconds(cooldown)} s</p>` : '')
       + (ownTank.length ? `<p>${labels(ownTank)}: your own tank.</p>` : '') + (randomTank.length ? `<p>${labels(randomTank)}: a random tank.</p>` : '')
+      + (r.magnetron ? `<p>${labels(['magnetron'])}: free, pulls a tank from the front half back through the air.</p>` : '')
       + (bits.length ? `<p>${bits.map((e) => `${PAID_TITLES[e]} ${CHEER_PRICES[e]}`).join(', ')} Bits: a big event for the whole race.</p>` : '')
-      + (!r.shared && (r.nuke || randomTank.length) ? share('Pressing') : '');
+      + (!r.shared && (r.nuke || randomTank.length || r.magnetron) ? share('Pressing') : '');
   }
   return `<div class="strip">${strip}</div><div class="card">${card}</div>`;
 }
@@ -129,7 +131,7 @@ Twitch.ext.bits.onTransactionComplete(async (t) => {
   // Twitch's docs say `current_user`; some helper versions have sent it upper case.
   if (t.initiator.toLowerCase() !== 'current_user') return;
   const mine = ++presses;
-  answered(mine, t.product.sku as PaidEvent, await send(BITS_URL, { receipt: t.transactionReceipt }) ?? NO_ANSWER);
+  answered(mine, t.product.sku as CheerEvent, await send(BITS_URL, { receipt: t.transactionReceipt }) ?? NO_ANSWER);
 });
 Twitch.ext.features.onChanged(draw);
 

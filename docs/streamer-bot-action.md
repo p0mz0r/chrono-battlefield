@@ -9,7 +9,7 @@ On the Streamer.bot chat source ([ADR 0008](adr/0008-streamer-bot-or-twitch-dire
   "request": "DoAction",
   "id": "rhino-settle-<redemptionId>",
   "action": { "name": "Rhino Race settle" },
-  "args": { "redemptionId": "…", "rewardId": "…", "reward": "Kirov", "outcome": "fulfilled" }
+  "args": { "redemptionId": "…", "rewardId": "…", "reward": "Magnetron", "outcome": "fulfilled" }
 }
 ```
 
@@ -32,7 +32,7 @@ The action is one Execute C# Code sub-action, with no trigger, in `src/chat/sett
 
 ## Reward titles
 
-Decided in [#102](https://github.com/p0mz0r/chrono-battlefield/issues/102) ([research](research/channel-point-reward-titles.md)); the strings live in `REWARDS` in `src/race/race.ts`, and setup (`F2`) lists them for copying in its Streamer.bot step when Streamer.bot is picked. There are none for now: paid events are cheers only ([#184](https://github.com/p0mz0r/chrono-battlefield/issues/184)). The operator must create the rewards with Streamer.bot's Create Reward button, since only rewards Streamer.bot created can be fulfilled or refunded.
+Decided in [#102](https://github.com/p0mz0r/chrono-battlefield/issues/102) ([research](research/channel-point-reward-titles.md)); the strings live in `REWARDS` in `src/race/race.ts`, and setup (`F2`) lists them for copying in its Streamer.bot step when Streamer.bot is picked. The one reward is `Magnetron` ([#226](https://github.com/p0mz0r/chrono-battlefield/issues/226)); the other paid events are cheers only ([#184](https://github.com/p0mz0r/chrono-battlefield/issues/184)). Streamer.bot can't tell the game which rewards exist, so between races the game shows a popup with the title, prompt and a suggested price until the operator says they made it or a redemption of it comes in. The operator must create the rewards with Streamer.bot's Create Reward button, since only rewards Streamer.bot created can be fulfilled or refunded.
 
 A redemption reaches the game only if its reward title matches one of these after trimming and ignoring case; inner spacing must match exactly. Any other title is ignored: no settlement, no feed line, no hype.
 

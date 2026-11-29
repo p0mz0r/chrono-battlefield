@@ -8,6 +8,7 @@ release page show these sections.
 
 - **Updates:** `rhino-race.exe` offers a newer release as it starts, says what's new in it, and updates itself with your setup kept. Coming from 0.1.0, download this release by hand once.
 - **Enter** during the join window starts the race now.
+- **Magnetron:** a new big event for channel points: a Yuri Magnetron lifts a random tank from the front half of the race and pulls it about 5 cells back through the air. Once the chat source is connected, between races, the game asks its price: Twitch direct creates it at that price, with Streamer.bot you make it by hand. It shows on the command board and command list, and race setup switches it on or off; it is on for existing setups too. In the Twitch extension it is a free button.
 - **Twitch direct:** the game's channel-point rewards show only while a race runs, so viewers never redeem one that would be refunded.
 - The interaction feed no longer covers the standings on a small output.
 - **Twitch extension** (not live on Twitch yet): the overlay rail shows the race and lets viewers join, use their interactions and set off big events with Bits, with a cooldown ring. Setup shows the game link's state, and an EXTENSION OFFLINE tag shows on stream while the link is down.

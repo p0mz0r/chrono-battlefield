@@ -1,5 +1,5 @@
 import { TICK_HZ } from '../movement/index.js';
-import { CHEER_PRICES, chat, cheerEvent, openJoinWindow, paid, type PaidEvent, type Race } from './race.js';
+import { CHEER_PRICES, chat, cheerEvent, openJoinWindow, paid, type CheerEvent, type Race } from './race.js';
 
 // Dev only (`npm run dev`): the test-chat panel (#8).
 // main.ts imports it behind `import.meta.env.DEV`, so production builds leave it out.
@@ -47,7 +47,7 @@ export function mountDevPanel(race: Race, params: URLSearchParams, drainSettleme
   const viewers: { id: string; name: string }[] = [];
 
   $('say').onclick = () => say(`test:${$('name').value}`, $('name').value, $('text').value);
-  const cheer = (event: PaidEvent) => {
+  const cheer = (event: CheerEvent) => {
     const name = $('name').value;
     const r = paid(race, { viewerId: `test:${name}`, name, event, via: 'cheer', reference: '' });
     logLine(`${name} cheers ${CHEER_PRICES[event]} → ${r.ok ? 'ok' : 'no'}, ${r.reason}`);
@@ -83,13 +83,15 @@ export function mountDevPanel(race: Race, params: URLSearchParams, drainSettleme
   };
 
   // URL shortcuts for headless runs: `?autoopen=1&fake=N&chaos=R` opens the window, adds N fake viewers, starts chaos;
-  // `&cheer=kirov@6` cheers for that paid event 6 s after GO.
+  // `&cheer=kirov@6` cheers for that paid event 6 s after GO; `&cheer=magnetron@6` redeems the Magnetron reward instead.
   const [event, after] = (params.get('cheer') ?? '').split('@');
   if (event) {
     const due = setInterval(() => {
       if (race.phase !== 'racing' || race.frame < Number(after ?? 0) * TICK_HZ) return;
       clearInterval(due);
-      cheer(event as PaidEvent);
+      if (event !== 'magnetron') return cheer(event as CheerEvent);
+      const name = $('name').value;
+      logLine(`${name} redeems Magnetron → ${paid(race, { viewerId: `test:${name}`, name, event, via: 'redemption', reference: 'dev-magnetron' }).reason}`);
     }, 100);
   }
   if (params.get('autoopen')) {

@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import type { CellGrid } from './battlefield/grid.js';
 import { openInstall, readInstall } from './install/read.js';
-import { bindSetupKey, chatSource, extensionOn, extensionSeen, lendToSetup, setupDone, showChat, showSetup, watchChat, watchGameLink } from './install/setup.js';
+import { bindSetupKey, chatSource, extensionOn, extensionSeen, lendToSetup, offerRewards, setupDone, showChat, showSetup, watchChat, watchGameLink } from './install/setup.js';
 import { opensOnExtension } from './install/wizard.js';
 import { connectStreamerBot, type ChatSource } from './chat/streamerBot.js';
 import { connectTwitch } from './chat/twitch.js';
@@ -13,7 +13,7 @@ import { desolatorFrame } from './assets/rhino.js';
 import { loadSounds } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { loadCourse, mapHash, type CourseFile, type LinePoint } from './race/course.js';
-import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, KIROV, kirovDrops, kirovImpacts, latestEvent, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, type Race, type Racer, type Turn } from './race/race.js';
+import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
@@ -43,6 +43,8 @@ const COURSE_MAPS = import.meta.glob<string>('../courses/maps/*', { query: '?url
 const CHIPS_BELOW = 1.2;
 /** Seconds a knockback's throw is drawn over, however far it goes. */
 const KNOCK_THROW = 0.5;
+/** Px a Magnetron's beam lifts its target off the ground, reached within this many seconds of its turn. */
+const LIFT = { px: 42, rise: 0.8 };
 
 /** A cached WebP decoded straight into a texture; its pixels never sit in a JS buffer. */
 const blobTexture = async (image: Blob) => Texture.from(await createImageBitmap(image));
@@ -140,7 +142,7 @@ async function main() {
     return offset === undefined ? bytes : bytes.subarray(offset, offset + length!);
   } : readInstall;
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -224,9 +226,10 @@ async function main() {
   });
   // Interaction art over the battlefield: rockets, Tesla tanks, their effects.
   // ponytail: drawn above every object, not depth-sorted; #45 does proper sorting.
-  const missiles = new Graphics(), fx = new Container();
-  world.addChild(missiles, fx);
-  const [v3Tex, missileTex, teslaBody, teslaTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret)]);
+  // The Magnetron's beam lights the ground it crosses, so it adds onto what is under it.
+  const missiles = new Graphics(), fx = new Container(), beams = new Graphics({ blendMode: 'add' });
+  world.addChild(missiles, fx, beams);
+  const [v3Tex, missileTex, teslaBody, teslaTurret, magnetronBody, magnetronTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret), frameTextures(magnetron.body), frameTextures(magnetron.turret)]);
   const [warpOutTex, warpInTex, fireTex, nukeTex, mushroomTex] = await Promise.all([animTextures(warpOut), animTextures(warpIn), animTextures(fire), animTextures(nuke), animTextures(mushroom)]);
   const [kirovTex, bombTex, kirovBlastTex, desolatorTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(desolator)]);
   /** The Kirov's heading frame, towards its target until that is under it, so it doesn't spin there. */
@@ -253,6 +256,23 @@ async function main() {
   /** Tesla strikes that went off (for the discharge). */
   const zaps: { x: number; y: number; at: number }[] = [];
   let charging = new Set<Race['teslas'][number]>();
+  /**
+   * The Magnetron's beam from its emitter to the tank it holds, as YR draws it (docs/research/magnetron-beam.md): a flat
+   * band of light, MagnaBeamColor's pale pink at the Magnetron cooling to blue-violet at the tank, brightest down its middle.
+   */
+  const magneticBeam = (x0: number, y0: number, x1: number, y1: number, now: number, alpha: number) => {
+    const SEGMENTS = 16, pink = [255, 200, 255], blue = [70, 50, 255];
+    for (let i = 0; i < SEGMENTS; i++) {
+      const s = i / SEGMENTS, t = (i + 1) / SEGMENTS, mix = (s + t) / 2;
+      const color = pink.reduce((c, v, k) => c << 8 | Math.round(v + (blue[k]! - v) * mix), 0);
+      // A faint shimmer running from the tank to the Magnetron.
+      const shimmer = 0.85 + 0.15 * Math.sin(now * 0.5 + mix * 12);
+      const from = { x: x0 + (x1 - x0) * s, y: y0 + (y1 - y0) * s }, to = { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t };
+      for (const [width, strength] of [[12, 0.16], [7, 0.22], [3, 0.3]] as const) {
+        beams.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ color, width, alpha: alpha * strength * shimmer, cap: 'round' });
+      }
+    }
+  };
   const ring = (x: number, y: number, z: number, cells: number) => {
     const p = toScreen(x, y, z);
     return missiles.ellipse(p.x, p.y, cells * 30 * Math.SQRT2, cells * 15 * Math.SQRT2);
@@ -373,7 +393,10 @@ async function main() {
     nukeFlash.alpha = 0.9 * (1 - sinceNuke / 0.4);
     nukeFlash.scale.set(app.screen.width, app.screen.height);
     if (sinceNuke < 0.5) world.position.set(world.position.x + (Math.random() - 0.5) * 24 * (1 - sinceNuke / 0.5), world.position.y + (Math.random() - 0.5) * 24 * (1 - sinceNuke / 0.5));
-    const ordered = standings(race);
+    const ordered = standings(race), now = race.frame + a, playing = playingEvent(race);
+    // The Magnetron playing or last landed: the frame its turn came, and the frame it let go (Infinity while it holds).
+    const magnetronTurn = latestEvent(race)?.event === 'magnetron' ? latestEvent(race) : undefined;
+    const beamOn = magnetronTurn && magnetronTurn.lands! - BIG_EVENTS.magnetron.buildUp * TICK_HZ, letGo = !magnetronTurn ? undefined : magnetronTurn === playing ? Infinity : magnetronTurn.lands;
     for (const r of race.racers) {
       const tank = r.tank;
       if (!tank) continue;
@@ -388,6 +411,15 @@ async function main() {
         ({ x: fx, y: fy } = thrownAt(path, thrown));
         on = r.knock!.path.reduce((b, c) => Math.hypot(c.x + 0.5 - fx, c.y + 0.5 - fy) < Math.hypot(b.x + 0.5 - fx, b.y + 0.5 - fy) ? c : b);
       }
+      // A Magnetron's beam lifts its target where it stands through the build-up; let go, it flies back to where it landed (or drove on to since).
+      const beamed = letGo === Infinity && magnetronTurn!.picks[0] === r ? Math.min(1, (now - beamOn!) / (LIFT.rise * TICK_HZ)) : 0;
+      const flown = r.pull ? (now - r.pull.at) / (MAGNETRON.flight * TICK_HZ) : 1;
+      if (flown < 1) {
+        const { from } = r.pull!, eased = 1 - (1 - flown) ** 2;
+        fx = from.x + (tank.x / LEPTONS_PER_CELL - from.x) * eased; fy = from.y + (tank.y / LEPTONS_PER_CELL - from.y) * eased;
+        on = flown < 0.5 ? { x: Math.floor(from.x), y: Math.floor(from.y), deck: from.deck } : tank.cell;
+      }
+      const up = hop + (flown < 1 ? LIFT.px * (1 - flown) + 18 * Math.sin(Math.PI * flown) : LIFT.px * beamed);
       v.shown = { x: fx, y: fy };
       // The prerender's frame 0 looks along -x (screen up-left); movement facing 0 is -y (up-right).
       const f = (Math.round(tank.facing / 2048) + 8) % 32;
@@ -413,10 +445,10 @@ async function main() {
       const ang = facingAngle(f), [px, py, pz] = rhinos[0]!.pivot;
       const tp = projectModelPoint(...rampTilt(tilt, px * Math.cos(ang) - py * Math.sin(ang), px * Math.sin(ang) + py * Math.cos(ang), pz));
       turret.position.set(tp.sx, tp.sy);
-      view.position.set(p.x, p.y - hop);
+      view.position.set(p.x, p.y - up);
       shadow.position.set(p.x + shadowAt.x, p.y + shadowAt.y); // stays on the ground under a thrown tank
       view.zIndex = (fx + fy + 1) * 15 + (on.deck ? 60 : 0);
-      v.hide({ x: world.position.x, y: world.position.y, scale: world.scale.x }, p.x, p.y - hop, on, lvl);
+      v.hide({ x: world.position.x, y: world.position.y, scale: world.scale.x }, p.x, p.y - up, on, lvl);
       view.alpha = tank.ghost ? 0.5 : 1;
       shadow.alpha = view.alpha / 2;
       chip.visible = world.scale.x < CHIPS_BELOW;
@@ -425,7 +457,7 @@ async function main() {
       label.style.fontSize = chip.visible ? 18 : 20;
       label.style.fill = chip.visible ? 0xffffff : readable(colourOf(r)); // the number on its colour's chip, the name in its colour
       label.y = chip.visible ? -4 : 0;
-      tag.position.set(p.x, p.y - hop - 22);
+      tag.position.set(p.x, p.y - up - 22);
       tag.scale.set(1 / world.scale.x);
     }
     for (const effect of bridgeEffects) {
@@ -443,24 +475,25 @@ async function main() {
     targetRing.clear();
     // Radiation glows green on the ground, brightest at its centre, spreading out from its Desolator over its first
     // second and fading out over its last 2 s.
-    const now = race.frame + a, radiation = race.radiation.map((patch) => ({ ...patch, spread: Math.min(1, (now - patch.from) / TICK_HZ), left: Math.min(1, (patch.until - now) / (2 * TICK_HZ)) }));
+    const radiation = race.radiation.map((patch) => ({ ...patch, spread: Math.min(1, (now - patch.from) / TICK_HZ), left: Math.min(1, (patch.until - now) / (2 * TICK_HZ)) }));
     for (const { x, y, spread, left } of radiation) {
       const p = ground(x, y), r = DESOLATOR.radius * Math.max(spread, 0.1);
       for (let k = 5; k > 0; k--) targetRing.ellipse(p.x, p.y, r * k / 5 * 30 * Math.SQRT2, r * k / 5 * 15 * Math.SQRT2).fill({ color: 0x7cff3a, alpha: 0.12 * Math.min(spread * 2, left) });
     }
     // A pulsing red ring under a big event's target through its build-up; Chronosphere joins its two tanks by a line; the Kirov's rings the blast on its spot, the Desolator's the radiation on its cell.
-    const playing = playingEvent(race);
     const spot = playing?.ship ?? playing?.patch;
     if (spot) {
       const pulse = 0.5 + 0.5 * Math.sin((race.frame + a) * 3 * Math.PI / TICK_HZ), p = ground(spot.x, spot.y), cells = playing!.ship ? KIROV.blast : DESOLATOR.radius;
       targetRing.ellipse(p.x, p.y, cells * 30 * Math.SQRT2 + 6 * pulse, cells * 15 * Math.SQRT2 + 3 * pulse).stroke({ color: 0xff2020, width: 4, alpha: 0.5 + 0.5 * pulse });
     } else if (playing) {
       const pulse = 0.5 + 0.5 * Math.sin((race.frame + a) * 3 * Math.PI / TICK_HZ);
-      const spots = playing.picks.map((r) => viewOf(r).view.position);
+      // On the ground under each tank, under one the Magnetron lifts too.
+      const spots = playing.picks.map((r) => ({ x: viewOf(r).shadow.x - shadowAt.x, y: viewOf(r).shadow.y - shadowAt.y }));
       if (spots.length === 2) targetRing.moveTo(spots[0]!.x, spots[0]!.y).lineTo(spots[1]!.x, spots[1]!.y).stroke({ color: 0xff3030, width: 3, alpha: 0.35 + 0.3 * pulse });
       for (const { x, y } of spots) targetRing.ellipse(x, y, 32 + 6 * pulse, 16 + 3 * pulse).stroke({ color: 0xff2020, width: 4, alpha: 0.5 + 0.5 * pulse });
     }
     missiles.clear();
+    beams.clear();
     fxUsed = 0;
     for (const m of race.missiles) {
       const t = m.target.tank!, tx = t.x / LEPTONS_PER_CELL, ty = t.y / LEPTONS_PER_CELL;
@@ -513,6 +546,22 @@ async function main() {
       const p = ground(d.x, d.y);
       missiles.ellipse(p.x, p.y, 10, 5).fill({ color: 0x000000, alpha: 0.3 * d.alpha });
       put(desolatorTex[desolatorFrame((now - d.lands) / TICK_HZ, d.facing)]!, p.x, p.y).alpha = d.alpha;
+    }
+    // The Magnetron rolls in behind its target as its turn comes and beams it up; it holds the beam while the tank flies back, then fades out.
+    if (magnetronTurn?.stand) {
+      const flight = MAGNETRON.flight * TICK_HZ;
+      const alpha = Math.min(1, (now - beamOn!) / (0.3 * TICK_HZ), 1 - (now - letGo! - flight) / (1.5 * TICK_HZ));
+      const target = magnetronTurn.picks[0], held = target && views.get(target)?.view.position;
+      if (alpha > 0) {
+        const { x, y } = magnetronTurn.stand, p = ground(x, y), t = target?.tank;
+        const f = t ? frameOf(t.x / LEPTONS_PER_CELL - x, t.y / LEPTONS_PER_CELL - y) : 0;
+        missiles.ellipse(p.x, p.y + 4, 26, 13).fill({ color: 0x000000, alpha: 0.3 * alpha });
+        put(magnetronBody[f]!, p.x, p.y).alpha = alpha;
+        const ang = facingAngle(f), [px, py, pz] = magnetron.pivot;
+        const tp = projectModelPoint(px * Math.cos(ang) - py * Math.sin(ang), px * Math.sin(ang) + py * Math.cos(ang), pz);
+        put(magnetronTurret[f]!, p.x + tp.sx, p.y + tp.sy).alpha = alpha;
+        if (held && now < letGo! + flight) magneticBeam(p.x + tp.sx, p.y + tp.sy - 10, held.x, held.y - 10, now, alpha);
+      }
     }
     const V3_STEP = 12 / (1.5 * TICK_HZ);
     for (const r of race.v3s) {
@@ -615,7 +664,10 @@ async function main() {
       gameLink = connectGameLink(race, colours, account);
       watchGameLink(gameLink.status);
     }
-    if (chatLink) watchChat(chatLink.online);
+    if (chatLink) {
+      watchChat(chatLink.online);
+      offerRewards(chatLink, () => ['idle', 'results', 'cancelled'].includes(race.phase));
+    }
     if (import.meta.env.DEV) (await import('./race/devPanel.js')).mountDevPanel(race, params, !chatLink);
     if (!setupDone()) showSetup();
     else if (opensOnExtension({ source: chatSource(), setupDone: true, extensionSeen: extensionSeen() })) showSetup([], 'extension');
