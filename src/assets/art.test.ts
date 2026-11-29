@@ -61,7 +61,11 @@ describeInstall('interaction art from the install', () => {
     // Its house-colour panels, red in the plain unit palette, turn purple: far more blue than green.
     const purple = (rgba: Uint8Array | Uint8ClampedArray) => { let n = 0; for (let p = 0; p < rgba.length; p += 4) if (rgba[p + 3] && rgba[p + 2]! > rgba[p + 1]! + 40) n++; return n; };
     expect(purple(magnetron.body.colorRgba)).toBeGreaterThan(purple(plain.body.colorRgba) + 50);
-  });
+    // Its emitter sits at the back of the hull (artmd TurretOffset=-100), where a Rhino's turret is mid-hull.
+    // Without the offset its turret's middle is about 10 bounds units ahead of the hull's; 100 leptons back puts it behind.
+    expect(magnetron.turret.pivot[0]).toBeLessThan(-2);
+    expect(Math.abs(prerenderTank(vfs, 'temperate', 'htnk').turret.pivot[0])).toBeLessThan(10);
+  }, 30_000); // prerenders the Magnetron twice and every Rhino colour
 
   it('takes the V3 rocket for the V3 and the Dreadnought missile for the homing missile, each falling back to the other', () => {
     const hiding = (re: RegExp) => ({ openFile: (n: string) => (re.test(n) ? undefined : vfs.openFile(n)) });

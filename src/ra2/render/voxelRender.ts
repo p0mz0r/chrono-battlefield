@@ -296,6 +296,8 @@ export interface VoxelRenderOptions {
    * Buildings pass RA2's pivot `[0, 0, 0]`.
    */
   readonly pivot?: readonly [number, number, number];
+  /** Turret only: artmd `TurretOffset`, in bounds units along the hull's forward axis (x); negative is back. */
+  readonly turretOffset?: number;
 }
 
 /**
@@ -716,7 +718,7 @@ export function renderTurretToSprites(
   // render layer places it by its offset from the body's bounds center, in px.
   const turretPivot = options.pivot ?? sectionBoundsCenter(turret.sections[0]!);
   const bodyCenter = sectionBoundsCenter(bodyVxl.sections[0]!);
-  const pivot = turretPivot.map((p, i) => (p - bodyCenter[i]!) * modelScale) as [number, number, number];
+  const pivot = turretPivot.map((p, i) => (p - bodyCenter[i]! + (i === 0 ? options.turretOffset ?? 0 : 0)) * modelScale) as [number, number, number];
 
   const sprites = assembleSprites(name, facingCount, ss, palettes, (f, tilt) => {
     const t = projectFacing(turret, turretHva, f, modelScale, ss, hvaFrame, turretPivot, options.pxPerUnitZ, tilt);

@@ -10,6 +10,8 @@ export const RHINO_FOOTPRINT_PX = 54;
 export const ROCKET_FOOTPRINT_PX = 30;
 /** On-screen Kirov airship and Kirov bomb length in px (eyeballed). */
 export const KIROV_FOOTPRINT_PX = 140, BOMB_FOOTPRINT_PX = 16;
+/** Leptons per voxel bounds unit: a cell's edge is 256 leptons and 30√2 px, and RA2 draws a voxel unit about a pixel. */
+export const LEPTONS_PER_VOXEL = 256 / (30 * Math.SQRT2);
 /** On-screen Magnetron hull width in px: bigger than a Rhino, so the big event reads on stream. */
 export const MAGNETRON_FOOTPRINT_PX = 80;
 
@@ -46,11 +48,13 @@ export function prerenderTank(vfs: Files, theater: string, unit: string, footpri
 
 /** {@link prerenderTank} once per palette, projecting the voxels once, tilted for tilts 0 up to `tilts`. */
 function prerenderTanks(vfs: Files, theater: string, unit: string, footprintPx: number, palettes: readonly Palette[], tilts: number): RhinoArt[] {
-  const { has, vxl, hva } = reader(vfs, theater);
+  const { has, vxl, hva, open } = reader(vfs, theater);
   const hull = vxl(unit), barrel = has(`${unit}barl`);
+  // RA2 sets a turret off the hull's middle by artmd `TurretOffset` (the Magnetron's sits at the back).
+  const turretOffset = Number(IniFile.parse(open('artmd.ini')).getSection(unit.toUpperCase())?.getString('TurretOffset') || 0) / LEPTONS_PER_VOXEL;
   const bodies = renderVoxelToSprites(unit, hull, hva(unit), palettes, { footprintPx, tilts });
   const { sprites, pivot } = renderTurretToSprites(`${unit}tur`, hull, vxl(`${unit}tur`), hva(`${unit}tur`), palettes,
-    barrel ? vxl(`${unit}barl`) : undefined, barrel ? hva(`${unit}barl`) : undefined, { footprintPx, tilts });
+    barrel ? vxl(`${unit}barl`) : undefined, barrel ? hva(`${unit}barl`) : undefined, { footprintPx, tilts, turretOffset });
   const shadow = renderVoxelShadowToSprite(`${unit}shadow`, hull, hva(unit), { footprintPx, tilts });
   return bodies.map((body, i) => ({ body, turret: { sprite: sprites[i]!, pivot }, shadow }));
 }
