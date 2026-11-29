@@ -39,7 +39,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
     const reply = await fetch(`${HELIX}/${path}?${new URLSearchParams(query)}`, {
       method, keepalive, headers: { Authorization: `Bearer ${login.access}`, 'Client-Id': TWITCH_CLIENT_ID, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (reply.status === 401 && !retried) return refresh().then(() => api(method, path, query, body, { retried: true }));
+    if (reply.status === 401 && !retried && !keepalive) return refresh().then(() => api(method, path, query, body, { retried: true }));
     if (!reply.ok) throw new HelixError(reply.status);
     return reply.status === 204 ? undefined : (await reply.json()).data; // a delete answers with no body
   };
@@ -68,9 +68,11 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
 
   /** Whether Twitch shows each reward, as far as the game knows; missing when unknown or a change failed. */
   const shown: Partial<Record<PaidEvent, boolean>> = {};
-  let shownFor: string | undefined;
+  /** The phase the rewards were last checked for, trial or not. */
+  let checkedFor: string | undefined;
+  const phaseKey = () => race.phase + race.trial;
   /**
-   * Viewers see the game's rewards only while a real race runs, and never one switched off in setup (#227). Checked
+   * Viewers see the game's rewards only while a real race runs, and never one switched off in race setup (#227). Checked
    * on each phase change, so a change Twitch failed is tried again on the next one. Disabling leaves redemptions
    * already waiting; the race-end refund settles those.
    */
@@ -84,9 +86,10 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   // Subscribing to redemptions waits for this, so none of a retired reward's comes in while it is being refunded. A
   // network failure leaves them for the next load. Hidden on start too, in case a crash left them showing.
   let rewardsKnown = false;
-  const ready = account.validated.then(() => ensureRewards().catch(() => {})).then(() => { rewardsKnown = true; shownFor = race.phase + race.trial; return showRewards(); }).catch(() => {});
-  // ponytail: best effort; a crash or a dropped request leaves them showing until the next start.
-  const hide = () => showRewards(true);
+  const ready = account.validated.then(() => ensureRewards().catch(() => {})).then(() => { rewardsKnown = true; checkedFor = phaseKey(); return showRewards(); }).catch(() => {});
+  // ponytail: best effort; a crash or a dropped request leaves them showing until the next start. The launcher could
+  // hide them on window close if that gap ever matters. Checked again afterwards, for a page back from the bfcache.
+  const hide = () => { checkedFor = undefined; return showRewards(true); };
   globalThis.addEventListener?.('pagehide', hide);
 
   /** Unsettled redemptions: ID to its reward's ID, which the status update needs. */
@@ -154,7 +157,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
 
   // Settlements stay in the race while offline and go out once back.
   const drain = setInterval(() => {
-    if (rewardsKnown && shownFor !== race.phase + race.trial) { shownFor = race.phase + race.trial; showRewards(); }
+    if (rewardsKnown && checkedFor !== phaseKey()) { checkedFor = phaseKey(); showRewards(); }
     if (!up) return;
     for (const settlement of race.settlements.splice(0)) {
       const { reference, outcome } = settlement, reward_id = pending.get(reference);
@@ -176,5 +179,5 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   function stop() { closed = true; globalThis.removeEventListener?.('pagehide', hide); clearTimeout(retry); clearInterval(drain); closeLogin(); socket?.close(); }
 
   connect();
-  return { online: () => up && !opened ? undefined : up, close: stop };
+  return { online: () => up && !opened ? undefined : up, close: () => { hide(); stop(); } }; // logged out, the token can't hide them
 }

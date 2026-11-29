@@ -426,7 +426,7 @@ describe('Twitch direct chat source', () => {
     expect(twitch.sent(UPDATE).slice(from).map((c) => JSON.parse(c.body).is_enabled)).toEqual([true, true, false, false, false, false]);
   });
 
-  it('hides its shown rewards as the page closes, in requests that outlive it', async () => {
+  it('hides its shown rewards as the page or the source closes, in requests that outlive the page', async () => {
     let hide: (() => void) | undefined;
     vi.stubGlobal('addEventListener', (type: string, listener: () => void) => { if (type === 'pagehide') hide = listener; });
     source.close();
@@ -435,6 +435,10 @@ describe('Twitch direct chat source', () => {
     const from = twitch.sent(UPDATE).length;
     hide!();
     expect(twitch.sent(UPDATE).slice(from).map((c) => [c.url.searchParams.get('id'), JSON.parse(c.body).is_enabled, c.keepalive])).toEqual([['rew-1', false, true], ['rew-2', false, true]]);
+    // Back from the bfcache mid-race: shown again. Then the source closes (another chat source): hidden.
+    await vi.advanceTimersByTimeAsync(300);
+    source.close();
+    expect(twitch.sent(UPDATE).slice(from + 2).map((c) => JSON.parse(c.body).is_enabled)).toEqual([true, true, false, false]);
   });
 
   it('logs out and shows offline when the refresh token is no longer good', async () => {
