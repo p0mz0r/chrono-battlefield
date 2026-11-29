@@ -1,3 +1,5 @@
+import logo from '../../docs/brand/final/logo-dark.png';
+import mark from '../../docs/brand/final/mark.png';
 import { currentLap, type Shot } from './camera.js';
 import { armed, BIG_EVENTS, commandList, eventChips, HYPE, hypeLive, commandBoard, playingEvent, secondsLeft, standings, type Race } from './race.js';
 
@@ -41,6 +43,12 @@ export function mountStreamView(colours: number[], showChat = true, extension = 
   const root = document.createElement('div');
   root.id = 'stream-view';
   document.body.append(root);
+  // The logo, top centre: after the overlay so it stays above the results' shade, and kept out of its redraws.
+  const brand = document.createElement('div');
+  brand.className = 'brand';
+  brand.innerHTML = `<img src="${logo}" alt="Rhino Race: Chrono Battlefield">`;
+  document.body.append(brand);
+  const icon = `<img class="mark" src="${mark}" alt="">`;
   let previous = '';
   const css = (colour: number) => houseCss(colours, colour);
   return (race, shot, chatOffline = false, extensionOffline = false) => {
@@ -56,7 +64,7 @@ export function mountStreamView(colours: number[], showChat = true, extension = 
     }).join('');
     const commands = commandList(race), board = commandBoard(race);
     const headline = race.phase === 'join' ? `JOIN WINDOW · ${secondsLeft(race)} s` : race.phase === 'countdown' ? `${secondsLeft(race)}` : race.phase === 'racing' ? race.racers.some((r) => r.finishedAt !== undefined) ? `${race.trial ? 'TRIAL · ' : ''}FINISH TIMER · ${secondsLeft(race)} s` : race.trial ? 'TRIAL RACE' : 'RACE LIVE' : race.phase === 'results' ? 'RESULTS' : race.phase === 'cancelled' ? 'Race cancelled' : 'RHINO RACE';
-    const resultRows = race.phase === 'results' ? `<section class="results"><h1>${race.trial ? 'TRIAL RESULTS' : 'RESULTS'}</h1><h2>${esc(race.course.file.name)}</h2>${order.map((s, i) => `<div class="result"><strong>${i + 1}</strong><span style="color:${css(s.colour)}">${esc(s.name)}${s.bot ? ' <small>BOT</small>' : ''}</span><b>${s.finishTime === undefined ? 'DNF' : `${s.finishTime.toFixed(1)} s`}</b></div>`).join('')}<p class="next"><kbd>Enter</kbd> next race &nbsp; <kbd>S</kbd> race setup</p></section>` : '';
+    const resultRows = race.phase === 'results' ? `<section class="results"><header>${icon}<div><h1>${race.trial ? 'TRIAL RESULTS' : 'RESULTS'}</h1><h2>${esc(race.course.file.name)}</h2></div></header>${order.map((s, i) => `<div class="result"><strong>${i + 1}</strong><span style="color:${css(s.colour)}">${esc(s.name)}${s.bot ? ' <small>BOT</small>' : ''}</span><b>${s.finishTime === undefined ? 'DNF' : `${s.finishTime.toFixed(1)} s`}</b></div>`).join('')}<p class="next"><kbd>Enter</kbd> next race &nbsp; <kbd>S</kbd> race setup</p></section>` : '';
     // The event banner replaces the headline from a big event's turn until it lands.
     const playing = playingEvent(race);
     const hype = !hypeLive(race) ? '' : armed(race) ? `<span class="hype armed">NUKE ${race.hype.calls.size}/${HYPE.calls}</span>`
@@ -66,9 +74,9 @@ export function mountStreamView(colours: number[], showChat = true, extension = 
     // A viewer racing now is named in their house colour.
     const house = new Map(race.racers.map((r) => [r.viewerId, css(r.colour)]));
     const chatLines = showChat ? race.chatLog.map((line) => `<div><b${house.has(line.viewerId) ? ` style="color:${house.get(line.viewerId)}"` : ''}>${esc(line.name)}</b> ${esc(line.text)}</div>`).join('') : '';
-    const html = `<div class="left">${race.phase === 'results' ? '' : `<section class="standings"><header>${esc(race.course.file.name)}${lapLabel}</header><div class="standings-head">POS <span>RACER</span><b>PROGRESS</b></div>${rows}</section>`}
+    const html = `<div class="left">${race.phase === 'results' ? '' : `<section class="standings"><header>${icon}<span>${esc(race.course.file.name)}${lapLabel}</span></header><div class="standings-head">POS <span>RACER</span><b>PROGRESS</b></div>${rows}</section>`}
       ${chatLines ? `<section class="chat">${chatLines}</section>` : ''}</div>
-      ${playing ? `<div class="phase event-banner">${esc(`${BIG_EVENTS[playing.event].label} · ${playing.by}`)}${playing.callers.length ? `<small>${esc(playing.callers.join(' · '))}</small>` : ''}${timer}</div>` : `<div class="phase">${headline}</div>`}
+      ${playing ? `<div class="phase event-banner">${icon}<div>${esc(`${BIG_EVENTS[playing.event].label} · ${playing.by}`)}${playing.callers.length ? `<small>${esc(playing.callers.join(' · '))}</small>` : ''}${timer}</div></div>` : `<div class="phase">${headline}</div>`}
       ${race.paused ? '<div class="pause-banner">PAUSED</div>' : ''}
       ${race.phase === 'racing' && focus ? `<div class="lower-third" style="--house:${css(focus.colour)}"><strong>${order.findIndex((s) => s.name === focus.name) + 1}</strong><div>${esc(focus.name)}<small>${esc(shot!.reason)}</small></div></div>` : ''}
       ${race.phase === 'racing' || chips.length ? `<div class="queue">${race.phase === 'racing' ? hype : ''}${chips.map((c) => `<span${c.playing ? ' class="playing"' : ''}>${esc(c.label)}</span>`).join('')}</div>` : ''}
@@ -78,5 +86,6 @@ export function mountStreamView(colours: number[], showChat = true, extension = 
       ${chatOffline || extensionOffline ? `<div class="offline">${extensionOffline ? '<span>EXTENSION OFFLINE</span>' : ''}${chatOffline ? '<span>CHAT OFFLINE</span>' : ''}</div>` : ''}
       ${resultRows}`;
     if (html !== previous) { root.innerHTML = html; previous = html; }
+    brand.hidden = !!playing; // the event banner takes its place
   };
 }
