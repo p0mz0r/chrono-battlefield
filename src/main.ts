@@ -12,7 +12,7 @@ import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load
 import { desolatorFrame } from './assets/rhino.js';
 import { loadSounds } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
-import { FACTORY_SIZE, loadCourse, mapHash, type CourseFile, type LinePoint } from './race/course.js';
+import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, KIROV, kirovDrops, kirovImpacts, latestEvent, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
@@ -63,7 +63,7 @@ async function animTextures(s: CachedSprite): Promise<Texture[]> {
 const ANIM_FPS = 15;
 
 /** Passability as movement sees it: red impassable or blocked, yellow slow, blue ramp, cyan high-bridge deck. */
-function passability(grid: CellGrid, originX: number, originY: number): Graphics {
+function passability(grid: Course['grid'], originX: number, originY: number): Graphics {
   const g = new Graphics();
   const diamond = (x: number, y: number, level: number) => {
     const sx = (x - y) * 30 - originX, sy = (x + y - level) * 15 - originY;
@@ -155,7 +155,7 @@ async function main() {
   const tankLevel = (x: number, y: number, on: Spot) => on.deck ? spotLevel(grid, on) : floorLevel(grid, x, y);
   /** A tank's drawn lean: the ramp of the cell its centre is in, as RA2's Drive locomotor does (#150); a deck is flat. */
   const tankTilt = (x: number, y: number, on: Spot) => on.deck ? 0 : tiltOf(grid.ramp[Math.floor(y) * grid.width + Math.floor(x)] ?? 0);
-  const race = createRace(course, grid, Number(params.get('seed') ?? Date.now() % 1e9));
+  const race = createRace(course, Number(params.get('seed') ?? Date.now() % 1e9));
   live = race;
   const sounds = await loadSounds(read);
 
@@ -284,7 +284,7 @@ async function main() {
     missiles.stroke({ color, width: 2, alpha: 0.9 });
   };
   if (import.meta.env.DEV) { // the stream never shows the course line or waypoints
-    const overlay = passability(grid, terrain.originX, terrain.originY);
+    const overlay = passability(course.grid, terrain.originX, terrain.originY); // war factories show as blocked
     const linePoint = (p: LinePoint) => toScreen(p.x, p.y, spotLevel(grid, { x: Math.floor(p.x), y: Math.floor(p.y), deck: p.deck }));
     course.line.forEach((p, i) => (i ? overlay.lineTo(linePoint(p).x, linePoint(p).y) : overlay.moveTo(linePoint(p).x, linePoint(p).y)));
     overlay.stroke({ color: 0xffffff, width: 2, alpha: 0.7 });

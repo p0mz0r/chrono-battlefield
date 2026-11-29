@@ -85,15 +85,15 @@ A short, visible spell after a stun ends during which no stun can hit the tank a
 _Avoid_: Shield, invulnerability
 
 **Drone immunity**:
-30 s after a terror drone lets go of a tank during which no war factory sends one at it again; a shield that blocked a drone gives none.
+30 s after a terror drone lets go of a tank during which no war factory sends one at it again; a shield that blocked a drone on its way gives none.
 _Avoid_: Stun immunity, cooldown
 
 **War factory**:
-A Soviet war factory the course maker places beside the course, part of the course file; while a tank still racing is within its range (6 cells), it sends out a terror drone every 5 s.
+A Soviet war factory the course maker places beside the course, part of the course file; a building tanks drive round. While a tank still racing is within its range (6 cells), it sends out a terror drone every 5 s.
 _Avoid_: Spawner, factory hazard
 
 **Terror drone**:
-A small robot from a war factory that drives over the ground, faster than a tank and round anything a tank can't cross, to a random tank in range that has no drone immunity or shield, latches on, and rattles it along at a fifth of its speed for 5 s, on top of boost, radiation and a stun; it never stops or destroys the tank. A tank swapped by the Chronosphere hands it to the tank that takes its place.
+A small robot from a war factory that drives over the ground, faster than a tank and round anything a tank can't cross, to a random tank in range that has no drone immunity or shield, latches on, and rattles it along at a fifth of its speed for 5 s, on top of boost, radiation and a stun; it never stops or destroys the tank. A shield raised with one on makes it let go at once. A tank swapped by the Chronosphere hands it to the tank that takes its place.
 _Avoid_: Spider, parasite
 
 **Target protection**:

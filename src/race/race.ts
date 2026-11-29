@@ -220,7 +220,8 @@ export interface Racer {
 
 export interface Race {
   course: Course;
-  readonly field: Field;
+  /** The tanks on the course's grid; a trial race on a course with its war factories elsewhere gets a new one. */
+  field: Field;
   /** This race's seed: `createRace`'s for the page's first race, a fresh one for each later join window. */
   seed: number;
   phase: Phase;
@@ -291,9 +292,13 @@ export interface Standing {
   finishTime: number | undefined;
 }
 
-export function createRace(course: Course, grid: CellGrid, seed: number): Race {
-  const bridgeGrid = 'bridge' in grid && 'bridges' in grid ? grid as BridgeGrid : undefined;
-  return { course, field: createField(grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
+/** The bridges a course's grid can toggle, when it has them. */
+const bridgesOf = ({ grid }: Course) => 'bridge' in grid && 'bridges' in grid ? grid as BridgeGrid : undefined;
+
+/** A race on `course`, driving on its grid (the battlefield with its war factories standing). */
+export function createRace(course: Course, seed: number): Race {
+  const bridgeGrid = bridgesOf(course);
+  return { course, field: createField(course.grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
 }
 
 export function commandList(race: Race): string[] {
@@ -842,6 +847,8 @@ export function startNow(race: Race): void {
 /** A trial race (setup, course editor): ends any race, then races `course` with bots alone, one per start cell up to `bots`, straight to 3-2-1. */
 export function simulateRace(race: Race, course: Course, bots = 10): void {
   endRace(race);
+  // The editor's draft may stand its war factories elsewhere: a grid of its own, so a field of its own.
+  if (course.grid !== race.course.grid) [race.field, race.bridgeGrid] = [createField(course.grid, race.seed), bridgesOf(course)];
   race.course = course;
   openJoinWindow(race);
   race.trial = true;
@@ -900,6 +907,8 @@ function drive(race: Race) {
     r.botNext = race.frame + (5 + Math.floor(random(field) * 5)) * TICK_HZ;
   }
   race.radiation = race.radiation.filter((patch) => patch.until > race.frame);
+  // A shield raised with a terror drone on cancels it: the drone lets go, and drone immunity runs from then.
+  for (const r of race.racers) if (r.dronedUntil > race.frame && r.shieldUntil > race.frame) Object.assign(r, { dronedUntil: race.frame, droneImmunityUntil: race.frame + WAR_FACTORY.immune * TICK_HZ });
   for (const r of race.racers) if (r.tank) r.tank.speedFactor = (r.boostUntil > race.frame ? 1.5 : 1) * irradiated(race, r) * (r.dronedUntil > race.frame ? WAR_FACTORY.speed : 1);
   if (race.chaos.has('warFactory')) warFactories(race);
   race.drones = race.drones.filter((d) => driveDrone(race, d));
