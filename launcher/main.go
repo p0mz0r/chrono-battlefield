@@ -5,6 +5,7 @@ package main
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net"
@@ -20,6 +21,12 @@ import (
 
 //go:embed all:dist
 var dist embed.FS
+
+// The release, from package.json: tools/release.mjs sets it with -ldflags -X.
+var version = "dev"
+
+// The game's own folder: its Edge profile and seed log, kept when a new release is unzipped elsewhere.
+var appData = filepath.Join(os.Getenv("LOCALAPPDATA"), "Rhino Race")
 
 // Never change it: browser storage belongs to the origin, port included, so a new port loses setup and logins.
 const host = "127.0.0.1:27135"
@@ -40,6 +47,27 @@ func main() {
 		}
 		fail("Port " + host[strings.LastIndex(host, ":")+1:] + " is used by another program. Close it and start Rhino Race again.")
 	}
+	// Before the window opens, so it never asks during a race; offline or failing, it starts as it is (#211).
+	os.Remove(exe + ".old") // left by the last update; still locked while that exe exits, then gone next start
+	if version != "dev" {
+		if tag, err := latestTag(releases); err == nil && newer(tag, version) &&
+			messageBox("Version "+strings.TrimPrefix(tag, "v")+" is available. Update now?", mbYesNo|mbIconQuestion) == idYes {
+			err := install(releases, tag, exe)
+			if err == nil {
+				listener.Close() // the new exe takes the port
+				if err = exec.Command(exe).Start(); err == nil {
+					return
+				}
+				// It didn't start: back to this version, on the port again.
+				rename(exe+".old", exe)
+				if listener, err = net.Listen("tcp", host); err != nil {
+					fail("The update failed and the port was lost: " + err.Error() + ". Start Rhino Race again.")
+				}
+				err = errors.New("the new version did not start")
+			}
+			messageBox("The update failed: "+err.Error()+". Starting version "+version+".", mbIconWarning)
+		}
+	}
 	game, _ := fs.Sub(dist, "dist")
 	s := newServer(game, host, idleGrace)
 	// The seed of each race, off stream, for bug reports.
@@ -49,7 +77,8 @@ func main() {
 			return
 		}
 		line, _ := io.ReadAll(io.LimitReader(r.Body, 1000))
-		if f, err := os.OpenFile(filepath.Join(dir, "rhino-race.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		os.MkdirAll(appData, 0o755)
+		if f, err := os.OpenFile(filepath.Join(appData, "rhino-race.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 			f.WriteString(time.Now().Format("2006-01-02 15:04:05 ") + string(line) + "\r\n")
 			f.Close()
 		}
@@ -101,7 +130,7 @@ func openWindow(url string) *exec.Cmd {
 	if edge == "" {
 		fail("Microsoft Edge was not found. Rhino Race runs in an Edge window.")
 	}
-	cmd := exec.Command(edge, "--app="+url, "--user-data-dir="+filepath.Join(os.Getenv("LOCALAPPDATA"), "Rhino Race", "profile"), "--no-first-run",
+	cmd := exec.Command(edge, "--app="+url, "--user-data-dir="+filepath.Join(appData, "profile"), "--no-first-run",
 		// This process stays the browser (no relaunch, no running on in the background), so it exits when the window closes.
 		"--edge-skip-compat-layer-relaunch", "--disable-background-mode",
 		// Full frame rate while the window is covered; sound without a click first, as in a browser source.
@@ -124,8 +153,23 @@ func fileExists(path string) bool {
 
 // fail shows the message in a box (the exe has no console) and exits.
 func fail(message string) {
+	messageBox(message, mbIconError)
+	os.Exit(1)
+}
+
+// MessageBoxW's flags and the button it returns.
+const (
+	mbYesNo        = 0x4
+	mbIconError    = 0x10
+	mbIconQuestion = 0x20
+	mbIconWarning  = 0x30
+	idYes          = 6
+)
+
+// messageBox shows a MessageBoxW with these flags and returns the button pressed.
+func messageBox(message string, flags uintptr) uintptr {
 	text, _ := syscall.UTF16PtrFromString(message)
 	title, _ := syscall.UTF16PtrFromString("Rhino Race")
-	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 0x10)
-	os.Exit(1)
+	button, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), flags)
+	return button
 }

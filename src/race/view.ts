@@ -1,5 +1,5 @@
 import { currentLap, type Shot } from './camera.js';
-import { armed, BIG_EVENTS, commandList, eventChips, HYPE, hypeLive, playingEvent, secondsLeft, standings, type Race } from './race.js';
+import { armed, BIG_EVENTS, commandList, eventChips, HYPE, hypeLive, commandBoard, playingEvent, secondsLeft, standings, type Race } from './race.js';
 
 export type CameraMode = 'overview' | 'director';
 
@@ -11,6 +11,9 @@ export function readable(colour: number): number {
   const lift = Math.max(0, 140 - (0.3 * rgb[0]! + 0.59 * rgb[1]! + 0.11 * rgb[2]!)) / 280;
   return rgb.reduce((out, v) => out << 8 | Math.round(v + (255 - v) * lift), 0);
 }
+
+/** House colour `colour` (an index into the course art's `colours`) as CSS, made `readable`. */
+export const houseCss = (colours: number[], colour: number) => `#${readable(colours[colour]!).toString(16).padStart(6, '0')}`;
 
 /** Where a knocked-back tank is drawn `t` (0–1) through its throw along `path`, in cells: fast at first, then slowing (cubic ease-out). */
 export function thrownAt(path: { x: number; y: number }[], t: number): { x: number; y: number } {
@@ -33,14 +36,14 @@ export function paintNames(text: string, names: Map<string, string>): string {
   return text.split(new RegExp(`(?<=^|\\s)(${words.join('|')})(?=$|\\s|:)`)).map((part, i) => i % 2 ? `<span style="color:${names.get(part)}">${esc(part)}</span>` : esc(part)).join('');
 }
 
-/** Fixed screen overlay: standings, chat (unless `showChat` is off), phase or event banner, hype meter and event queue, commands, feed, results, the director shot's lower third and the "chat offline" marker. Tank labels stay in Pixi. */
-export function mountStreamView(colours: number[], showChat = true): (race: Race, shot?: Shot, chatOffline?: boolean) => void {
+/** Fixed screen overlay: standings, chat (unless `showChat` is off), the command board (pointing to the Twitch extension when `extension` is on), phase or event banner, hype meter and event queue, commands, feed, results, the director shot's lower third and the "chat offline" and "extension offline" markers. Tank labels stay in Pixi. */
+export function mountStreamView(colours: number[], showChat = true, extension = false): (race: Race, shot?: Shot, chatOffline?: boolean, extensionOffline?: boolean) => void {
   const root = document.createElement('div');
   root.id = 'stream-view';
   document.body.append(root);
   let previous = '';
-  const css = (colour: number) => `#${readable(colours[colour]!).toString(16).padStart(6, '0')}`;
-  return (race, shot, chatOffline = false) => {
+  const css = (colour: number) => houseCss(colours, colour);
+  return (race, shot, chatOffline = false, extensionOffline = false) => {
     const focus = shot?.racer;
     const order = race.phase === 'results' ? race.results : standings(race);
     const byName = new Map(race.racers.map((r) => [r.name, r]));
@@ -51,7 +54,7 @@ export function mountStreamView(colours: number[], showChat = true): (race: Race
       const r = byName.get(s.name);
       return `<div class="standing${r && r === focus ? ' focused' : ''}"><strong>${i + 1}</strong><span class="standing-name" style="color:${css(s.colour)}">${esc(s.name)}${s.bot ? ' <small>BOT</small>' : ''}</span><b>${Math.floor(s.progress * 100)}%</b></div>`;
     }).join('');
-    const commands = commandList(race);
+    const commands = commandList(race), board = commandBoard(race);
     const headline = race.phase === 'join' ? `JOIN WINDOW · ${secondsLeft(race)} s` : race.phase === 'countdown' ? `${secondsLeft(race)}` : race.phase === 'racing' ? race.racers.some((r) => r.finishedAt !== undefined) ? `${race.trial ? 'TRIAL · ' : ''}FINISH TIMER · ${secondsLeft(race)} s` : race.trial ? 'TRIAL RACE' : 'RACE LIVE' : race.phase === 'results' ? 'RESULTS' : race.phase === 'cancelled' ? 'Race cancelled' : 'RHINO RACE';
     const resultRows = race.phase === 'results' ? `<section class="results"><h1>${race.trial ? 'TRIAL RESULTS' : 'RESULTS'}</h1><h2>${esc(race.course.file.name)}</h2>${order.map((s, i) => `<div class="result"><strong>${i + 1}</strong><span style="color:${css(s.colour)}">${esc(s.name)}${s.bot ? ' <small>BOT</small>' : ''}</span><b>${s.finishTime === undefined ? 'DNF' : `${s.finishTime.toFixed(1)} s`}</b></div>`).join('')}<p class="next"><kbd>Enter</kbd> next race &nbsp; <kbd>S</kbd> race setup</p></section>` : '';
     // The event banner replaces the headline from a big event's turn until it lands.
@@ -69,9 +72,10 @@ export function mountStreamView(colours: number[], showChat = true): (race: Race
       ${race.paused ? '<div class="pause-banner">PAUSED</div>' : ''}
       ${race.phase === 'racing' && focus ? `<div class="lower-third" style="--house:${css(focus.colour)}"><strong>${order.findIndex((s) => s.name === focus.name) + 1}</strong><div>${esc(focus.name)}<small>${esc(shot!.reason)}</small></div></div>` : ''}
       ${race.phase === 'racing' || chips.length ? `<div class="queue">${race.phase === 'racing' ? hype : ''}${chips.map((c) => `<span${c.playing ? ' class="playing"' : ''}>${esc(c.label)}</span>`).join('')}</div>` : ''}
-      ${commands.length ? `<div class="commands">${commands.map(esc).join(' &nbsp; ')}</div>` : ''}
+      ${board.length ? `<div class="commands command-board"><header>CHAT COMMANDS</header>${board.map((g) => `<div><b>${esc(g.heading)}</b><span>${g.commands.map((c) => `<i>${esc(c)}</i>`).join('')}</span></div>`).join('')}${extension ? '<p>No typing? Tap the buttons in the Twitch extension.</p>' : ''}</div>`
+        : commands.length ? `<div class="commands">${commands.map(esc).join(' &nbsp; ')}</div>` : ''}
       ${race.phase === 'racing' && race.feed.length ? `<div class="feed">${race.feed.map((line) => `<div>${paintNames(line, colourOf)}</div>`).join('')}</div>` : ''}
-      ${chatOffline ? '<div class="chat-offline">CHAT OFFLINE</div>' : ''}
+      ${chatOffline || extensionOffline ? `<div class="offline">${extensionOffline ? '<span>EXTENSION OFFLINE</span>' : ''}${chatOffline ? '<span>CHAT OFFLINE</span>' : ''}</div>` : ''}
       ${resultRows}`;
     if (html !== previous) { root.innerHTML = html; previous = html; }
   };

@@ -33,7 +33,7 @@ The on-stream screen between races where the operator picks the course and the r
 _Avoid_: Lobby, menu, settings
 
 **Chaos options**:
-Race setup's on/off switches for the hype meter (and with it the nuke) and for each paid event, all on by default, plus the Chrono swap cheer price. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears.
+Race setup's on/off switches for the hype meter (and with it the nuke) and for each paid event, all on by default. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears. A paid event's switch never stops a cheer bought in the Twitch extension: that one always plays.
 _Avoid_: Chaos meter, event settings
 
 **Join window**:
@@ -141,7 +141,7 @@ A paid event or chat-wide event: a spectacle that hits the leading tank, a rando
 _Avoid_: Superweapon, ultimate
 
 **Paid event**:
-A big event one viewer sets off with a redemption or, for the strongest few, a cheer; never with a chat command.
+A big event one viewer sets off with a cheer; never with a redemption or a chat command. A cheer in chat sets off the paid event whose fixed price it matches exactly: 10 bits Desolator, 20 Kirov airship, 50 Chronosphere; any other amount sets off nothing. One from the Twitch extension sets off the paid event bought.
 _Avoid_: Channel-point event, bits event
 
 **Chat-wide event**:
@@ -161,17 +161,16 @@ The chat-wide event: a few seconds after EVA announces the launch, with the nuke
 _Avoid_: Nuclear strike, bomb
 
 **Kirov airship**:
-A paid event: an airship appears over the course a few cells ahead of the leading tank, never right at the finish, and hovers there; once a tank comes near, it drops a bomb on that spot every second for a few seconds, and if none comes near in time it leaves and the redemption is refunded. Every tank in a bomb's blast is stunned and always knocked back, unless shielded; stun immunity spares the stun but not the knockback.
+A paid event: an airship appears over the course a few cells ahead of the leading tank, never right at the finish, and hovers there; once a tank comes near, it drops a bomb on that spot every second for a few seconds, and if none comes near in time it leaves and tries again 10 s later, keeping its place in the queue. Every tank in a bomb's blast is stunned and always knocked back, unless shielded; stun immunity spares the stun but not the knockback.
 _Avoid_: Zeppelin, blimp, airstrike
 
 **Desolator**:
 A paid event that leaves radiation on the ideal line just ahead of the leading tank for about 15 s.
 _Avoid_: Rad cannon, slow trap
 
-**Chrono swap**:
-A paid event, also set off by a cheer of exactly the operator's price (any other amount does nothing), that swaps the places of two random tanks still racing, one from the front half of them in the standings and one from the back half. A cheer-paid one with no valid pair tries again 10 s later, keeping its place in the queue.
-On stream it shows as "Chronosphere", its channel-point reward title.
-_Avoid_: Teleport, switch
+**Chronosphere**:
+A paid event that swaps the places of two random tanks still racing, one from the front half of them in the standings and one from the back half. A cheer-paid one with no valid pair tries again 10 s later, keeping its place in the queue.
+_Avoid_: Chrono swap, teleport, switch
 
 ### Chat
 
@@ -187,8 +186,32 @@ _Avoid_: Integration, connector, bot
 The small "CHAT OFFLINE" tag on stream while the chat source's connection is down; the race carries on and the game reconnects with growing waits. Redemptions made meanwhile stay in the platform's queue.
 _Avoid_: Disconnected banner, error
 
+**Extension offline marker**:
+The small "EXTENSION OFFLINE" tag on stream while the game's link to the extension backend is down with the Twitch extension switched on; viewers' rails draw nothing meanwhile and Bits bought then are lost. It doesn't show while the first link is still opening, nor in a trial race. The race carries on and the game reconnects with growing waits, unless the backend has refused it twice, when it stops trying until the operator fixes the login in setup.
+_Avoid_: Disconnected banner, error
+
+**Twitch extension**:
+The small rail Rhino Race draws over the stream on Twitch, plus its phone view, where a viewer joins, sets off audience interactions with buttons and follows their own place without typing commands. It's an extra input next to the chat source, never a replacement for it, and works the same with either chat source. The operator installs and activates it on Twitch and switches it on in setup; it shows only while the game is open with it switched on, races and race setup alike, and draws nothing otherwise. Its button presses show in the event feed like the typed commands, never in the chat panel.
+_Avoid_: Overlay, panel, plugin
+
+**Overlay slot**:
+Twitch's single place per channel for an extension drawn over the video. The operator activates the Twitch extension there on Twitch; setup only checks what holds it, and names another extension found there. The game never writes it.
+_Avoid_: Overlay (for the Twitch extension itself)
+
+**Extension backend**:
+The small hosted service between the game and the Twitch extension. It passes the race's state out to viewers and their actions in to the game, and vouches for which channel a game speaks for.
+_Avoid_: EBS, server, relay
+
+**Game link**:
+The game's own connection to the extension backend while the Twitch extension is switched on, opened with the operator's Twitch login, which the backend checks once to learn the channel. The race's state goes out over it as it changes and every few seconds; a newer link for the same channel replaces the old.
+_Avoid_: EBS connection, tunnel
+
+**Twitch login**:
+The operator's one login to their Twitch channel, made off stream in setup, which Twitch direct and the Twitch extension share; logging out ends both.
+_Avoid_: Token, auth, account link
+
 **Redemption**:
-A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown.
+A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, never a paid event, and not held to the viewer cooldown. The game has no rewards yet; redemptions of the Kirov, Desolator and Chronosphere rewards it had before paid events became cheers only are refunded.
 _Avoid_: Reward, purchase, chat command
 
 **Settlement**:
@@ -196,12 +219,16 @@ The race's word back to the chat source on a redemption: fulfilled when its even
 _Avoid_: Ack, receipt
 
 **Cheer**:
-A viewer spending bits to set off an audience interaction; bits are never refunded, so a cheer's interaction cannot fail during a race. It queues ahead of waiting redemptions, and one still waiting at race end, or arriving between races, takes the first turn after the next start countdown that has its event switched on. One for a switched-off event does nothing.
+A viewer spending bits to set off a paid event; in chat, the exact amount picks the event (see **Paid event**). Bits are never refunded, so a cheer's interaction cannot fail during a race. It queues ahead of waiting redemptions, and one still waiting at race end, or arriving between races, takes the first turn after the next start countdown that has its event switched on. One in chat for a switched-off event does nothing; one from the Twitch extension, offered only during a race and only for events switched on, always plays, even if its event was switched off since, unless it is bought while the game's link to the extension backend is down: then it is lost, like bits given for nothing. One in chat is lost the same way while the game isn't hearing its chat source (closed, or chat offline): nothing replays it later, and nothing waiting for the next race survives the game closing.
 _Avoid_: Bits, donation, redemption
 
 **Command list**:
-The subtle on-screen list of the chat commands available right now, such as `!rhino` during the join window; a chat command not on it is ignored silently.
+The subtle on-screen list of the chat commands available right now while racing; a chat command not on it is ignored silently. During the join window the **Command board** takes its place. While racing it ends with the cheer price of each paid event switched on, such as `10 bits: Desolator`.
 _Avoid_: Help, menu
+
+**Command board**:
+The big panel on stream during the join window, readable on a phone, that lists every chat command race setup leaves on, grouped by who can use it: `!rhino` to join, then those for racers, then those for any viewer. All but `!rhino` work only once the race is running. With the Twitch extension switched on, it also points viewers to it.
+_Avoid_: Help screen, command menu
 
 **Interaction feed**:
 The short on-stream lines naming who did what: each audience interaction that lands, with the viewer who used it and the tank it hit or helped, and each available chat command that failed, with the reason, such as a cooldown or an unknown name; the game posts nothing to chat itself.
@@ -234,11 +261,15 @@ The headline shown from the moment a big event's turn comes until it lands, nami
 _Avoid_: Toast, alert, popup
 
 **Target ring**:
-The pulsing red ring under a big event's target from its turn until it lands, in both camera modes: on the leading tank, on a cell, or on both Chrono swap tanks joined by a line. It moves to whoever the event will hit instead when its target finishes.
+The pulsing red ring under a big event's target from its turn until it lands, in both camera modes: on the leading tank, on a cell, or on both Chronosphere tanks joined by a line. It moves to whoever the event will hit instead when its target finishes.
 
 **Event queue**:
 The row of chips beside the hype meter showing the big event playing now and the ones waiting, in order, each with who set it off (a chat-wide event's chip reads "next" instead); a cheer carried over to the next race keeps its chip, marked "next race", through race setup and the join window.
 _Avoid_: Queue bar, timeline
+
+**Volume indicator**:
+The slim upright gauge on the right edge, between the event queue and the interaction feed, showing the game volume as a % (or Muted) for a moment after the operator changes it or mutes, then fading. It is on stream; viewers see it too.
+_Avoid_: Volume meter, volume bar, volume popup
 
 **Results**:
 The screen after a race listing every tank's placing with its finish time, or DNF if unfinished.
@@ -295,9 +326,9 @@ The RA2 + Yuri's Revenge files the game reads, read in place from a folder on th
 _Avoid_: Game files, assets
 
 **Setup**:
-The step-by-step wizard, outside races, that takes the operator from first start to a working game: the install, the chat source and its setup, OBS capture, courses, race setup's choices, the keys and a trial race. It opens by itself until the operator has finished it once, and again when the install is gone; `F2` reopens it between races. It can't open during a race.
+The step-by-step wizard, outside races, that takes the operator from first start to a working game: the install, the chat source and its setup, OBS capture, courses, race setup's choices, the keys and a trial race. It opens by itself until the operator has finished it once, again when the install is gone, and once on the first start after an update that adds the Twitch extension's step; `F2` reopens it between races. It can't open during a race.
 _Avoid_: Install setup, settings, config, options
 
 **Trial race**:
-A race of bots alone, started from setup (or the course editor), for the operator to try the camera, keys and OBS capture. Chat can't reach it and it spends no reward or cheer: a redemption is refunded and a cheer waits for the next race. The stream marks it as a trial.
+A race of bots alone, started from setup (or the course editor), for the operator to try the camera, keys and OBS capture. Chat can't reach it and it spends no reward or cheer: a redemption is refunded and a cheer waits for the next race. The Twitch extension draws nothing during it. The stream marks it as a trial.
 _Avoid_: Test race, practice, simulation

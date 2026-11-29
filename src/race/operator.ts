@@ -2,6 +2,7 @@ import { readInstall } from '../install/read.js';
 import type { CourseFile } from './course.js';
 import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse } from './courseFile.js';
 import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, simulateRace, type Race } from './race.js';
+import type { Volume } from '../audio.js';
 import type { CameraMode } from './view.js';
 import type { RaceForms } from '../install/wizard.js';
 import mark from '../../docs/brand/final/mark.png';
@@ -16,8 +17,6 @@ export interface OperatorChoices {
   enabled: string[];
   /** Hype meter and paid events switched on. */
   chaos: string[];
-  /** Chrono swap cheer price. */
-  cheerBits: number;
   camera: CameraMode;
 }
 
@@ -30,7 +29,6 @@ export function readChoices(): OperatorChoices {
     finishSeconds: Number.isInteger(saved.finishSeconds) && saved.finishSeconds! > 0 ? saved.finishSeconds! : 60,
     enabled: Array.isArray(saved.enabled) ? saved.enabled.filter((v): v is string => typeof v === 'string' && VERBS.includes(v as typeof VERBS[number])) : [...VERBS],
     chaos: Array.isArray(saved.chaos) ? saved.chaos.filter((c): c is string => typeof c === 'string' && CHAOS.includes(c as typeof CHAOS[number])) : [...CHAOS],
-    cheerBits: Number.isInteger(saved.cheerBits) && saved.cheerBits! > 0 ? saved.cheerBits! : 50,
     camera: saved.camera === 'director' ? 'director' : 'overview',
   };
 }
@@ -53,7 +51,7 @@ function estimatedSeconds(file: CourseFile): number {
  * `courses` holds bundled and `imported` courses by id; the Courses screen adds and removes imported ones, and shows
  * `report` (what the courses folder import did). Returns the courses and race setup forms and the trial race, for setup's wizard to borrow.
  */
-export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, toggleMute: () => void, cutTo: (place: number) => void): RaceForms {
+export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, sound: { mute(): Volume; volume(step: number): Volume }, cutTo: (place: number) => void): RaceForms {
   const choices = readChoices();
   const save = () => localStorage.setItem(KEY, JSON.stringify(choices));
   switchCamera(choices.camera);
@@ -64,9 +62,8 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     <section><h2>Course</h2><select name="course" aria-label="Course"></select></section>
     <section><h2>Timers</h2><div class="timers"><label>Join window <input name="join" type="number" min="1" step="1"> s</label><label>Finish timer <input name="finish" type="number" min="1" step="1"> s</label></div></section>
     <section><h2>Audience interactions <b class="count"></b></h2><fieldset name="verbs" class="tiles" aria-label="Audience interactions"></fieldset></section>
-    <section><h2>Chaos <b class="count"></b></h2><fieldset name="chaos" class="tiles" aria-label="Chaos"></fieldset>
-      <div class="timers"><label>Chrono swap cheer <input name="bits" type="number" min="1" step="1"> bits</label></div></section>
-    </div><footer><span class="keys"><kbd>S</kbd> race setup <kbd>P</kbd> pause <kbd>E E</kbd> end <kbd>C</kbd> camera <kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> cut to place <kbd>M</kbd> mute <kbd>F2</kbd> setup</span>
+    <section><h2>Chaos <b class="count"></b></h2><fieldset name="chaos" class="tiles" aria-label="Chaos"></fieldset></section>
+    </div><footer><span class="keys"><kbd>S</kbd> race setup <kbd>P</kbd> pause <kbd>E E</kbd> end <kbd>C</kbd> camera <kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> cut to place <kbd>M</kbd> mute <kbd>−</kbd> <kbd>+</kbd> volume <kbd>F2</kbd> setup</span>
     <button type="button" name="import">Import courses…</button><button type="button" class="primary" name="start">Start race <kbd>Enter</kbd></button></footer></div></div>
     <div class="panel setup courses" hidden><div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>Courses</h1></header><div class="scroll race-form">
     <section><h2>Import</h2><label>Course files (.rhino-course.json) <input name="files" type="file" multiple accept=".json"></label><div class="messages report" role="status"></div></section>
@@ -147,8 +144,6 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   const join = root.querySelector<HTMLInputElement>('[name=join]')!, finish = root.querySelector<HTMLInputElement>('[name=finish]')!;
   join.value = String(choices.joinSeconds); finish.value = String(choices.finishSeconds);
   const verbs = root.querySelector<HTMLFieldSetElement>('[name=verbs]')!, chaos = root.querySelector<HTMLFieldSetElement>('[name=chaos]')!;
-  const bits = root.querySelector<HTMLInputElement>('[name=bits]')!;
-  bits.value = String(choices.cheerBits);
   const toggles = (into: HTMLFieldSetElement, names: readonly string[], on: string[], text: (name: string) => string) => {
     for (const name of names) {
       const label = document.createElement('label'), box = document.createElement('input'), caption = document.createElement('span');
@@ -157,9 +152,9 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     }
   };
   toggles(verbs, VERBS, choices.enabled, (verb) => verb);
-  toggles(chaos, CHAOS, choices.chaos, (c) => c === 'hype' ? 'hype meter & nuke' : c === 'chronoSwap' ? 'chrono swap' : BIG_EVENTS[c as keyof typeof BIG_EVENTS].label.toLowerCase());
+  toggles(chaos, CHAOS, choices.chaos, (c) => c === 'hype' ? 'hype meter & nuke' : BIG_EVENTS[c as keyof typeof BIG_EVENTS].label.toLowerCase());
   const checked = (set: HTMLFieldSetElement) => [...set.querySelectorAll<HTMLInputElement>('input:checked')].map((box) => box.name);
-  const valid = () => [choices.joinSeconds, choices.finishSeconds, choices.cheerBits].every((n) => Number.isInteger(n) && n > 0);
+  const valid = () => [choices.joinSeconds, choices.finishSeconds].every((n) => Number.isInteger(n) && n > 0);
   const count = () => { for (const set of [verbs, chaos]) set.closest('section')!.querySelector('.count')!.textContent = `${checked(set).length}/${set.elements.length}`; };
   count();
   const update = () => {
@@ -168,7 +163,6 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     choices.finishSeconds = Number(finish.value);
     choices.enabled = checked(verbs);
     choices.chaos = checked(chaos);
-    choices.cheerBits = Number(bits.value);
     count();
     if (valid()) save();
   };
@@ -187,9 +181,8 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
       }
       race.enabled = new Set(VERBS.filter((v) => choices.enabled.includes(v) && (v !== 'bridge' || race.course.file.bridges.length)));
       race.chaos = new Set(CHAOS.filter((c) => choices.chaos.includes(c)));
-      race.cheerBits = choices.cheerBits;
       openJoinWindow(race, { joinSeconds: choices.joinSeconds, finishSeconds: choices.finishSeconds });
-      // Off stream, in rhino-race.log beside the launcher.
+      // Off stream, in the launcher's %LOCALAPPDATA%\Rhino Race\rhino-race.log.
       const seedLine = `Rhino Race seed ${race.seed}: replay with ?course=${current.replace(/^.*\/|\.json$/g, '')}&seed=${race.seed}`;
       console.info(seedLine);
       if (!import.meta.env.DEV) navigator.sendBeacon('/__log', seedLine);
@@ -213,6 +206,20 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   };
   let endPromptUntil = 0;
   const prompt = document.createElement('div'); prompt.id = 'end-prompt'; document.body.append(prompt);
+  // Volume indicator: right edge, between the event queue and the interaction feed, for 1.5 s after M, − or +.
+  const indicator = document.createElement('div'); indicator.id = 'volume';
+  const icon = document.createElement('span'), gauge = document.createElement('div'), label = document.createElement('span');
+  gauge.append(document.createElement('div')); indicator.append(icon, gauge, label); document.body.append(indicator);
+  let indicatorHide: ReturnType<typeof setTimeout> | undefined;
+  const showVolume = ({ gain, muted }: Volume) => {
+    const percent = muted ? 0 : Math.round(gain * 100);
+    indicator.style.setProperty('--volume', `${percent}%`);
+    icon.textContent = muted ? '🔇' : '🔊';
+    label.textContent = muted ? 'Muted' : `${percent}%`;
+    indicator.classList.add('on');
+    clearTimeout(indicatorHide);
+    indicatorHide = setTimeout(() => indicator.classList.remove('on'), 1500);
+  };
   const act = (action: string) => {
     const now = performance.now();
     if (action === 'setup' && ['idle', 'results', 'cancelled'].includes(race.phase)) { root.hidden = false; showCourses(false); prompt.textContent = ''; }
@@ -222,7 +229,8 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
       if (now < endPromptUntil) { endRace(race); endPromptUntil = 0; prompt.textContent = ''; }
       else { endPromptUntil = now + 3000; prompt.textContent = 'Press E again to end race'; setTimeout(() => { if (performance.now() >= endPromptUntil) prompt.textContent = ''; }, 3000); }
     } else if (action === 'camera') { choices.camera = choices.camera === 'overview' ? 'director' : 'overview'; switchCamera(choices.camera); save(); }
-    else if (action === 'mute') toggleMute();
+    else if (action === 'mute') showVolume(sound.mute());
+    else if (action === 'quieter' || action === 'louder') showVolume(sound.volume(action === 'louder' ? 0.1 : -0.1));
   };
   addEventListener('keydown', (event) => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -230,7 +238,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     if (target.closest('input, select, textarea') && (event.key !== 'Enter' || !root.contains(target))) return;
     if (document.querySelector('#setup[open]')) return; // setup's buttons take Enter; no race starts behind it
     const key = event.key.toLowerCase();
-    const action = key === 's' ? 'setup' : event.key === 'Enter' ? 'start' : key === 'p' ? 'pause' : key === 'e' ? 'end' : key === 'c' ? 'camera' : key === 'm' ? 'mute' : '';
+    const action = key === 's' ? 'setup' : event.key === 'Enter' ? 'start' : key === 'p' ? 'pause' : key === 'e' ? 'end' : key === 'c' ? 'camera' : key === 'm' ? 'mute' : key === '-' ? 'quieter' : key === '+' || key === '=' ? 'louder' : '';
     if (action) act(action);
     else if (/^[0-9]$/.test(event.key) && root.hidden) cutTo((Number(event.key) + 9) % 10); // 1 first … 9 ninth, 0 tenth
   });

@@ -1,9 +1,12 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import type { CellGrid } from './battlefield/grid.js';
 import { openInstall, readInstall } from './install/read.js';
-import { bindSetupKey, chatSource, lendToSetup, setupDone, showChat, showSetup, watchChat } from './install/setup.js';
+import { bindSetupKey, chatSource, extensionOn, extensionSeen, lendToSetup, setupDone, showChat, showSetup, watchChat, watchGameLink } from './install/setup.js';
+import { opensOnExtension } from './install/wizard.js';
 import { connectStreamerBot, type ChatSource } from './chat/streamerBot.js';
 import { connectTwitch } from './chat/twitch.js';
+import { connectGameLink } from './chat/gameLink.js';
+import { twitchSession } from './chat/twitchLogin.js';
 import { floorLevel, LEPTONS_PER_CELL, spotLevel, tankCell, TICK_HZ, type Cell, type Spot } from './movement/index.js';
 import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load.js';
 import { desolatorFrame } from './assets/rhino.js';
@@ -322,8 +325,9 @@ async function main() {
   const focus = cellParam('cell');
   const zoom = Number(params.get('zoom')) || (focus ? 1 : 0);
   let cameraMode: CameraMode = 'overview';
-  const drawOverlay = edit ? undefined : mountStreamView(rhinos.map((t) => t.rgb), showChat());
-  let chatLink: ChatSource | undefined;
+  const colours = rhinos.map((t) => t.rgb);
+  const drawOverlay = edit ? undefined : mountStreamView(colours, showChat(), extensionOn());
+  let chatLink: ChatSource | undefined, gameLink: ReturnType<typeof connectGameLink> | undefined;
   if (edit) world.scale.set(Math.min(app.screen.width / terrain.width, app.screen.height / terrain.height));
   const bounds = [...course.line, ...[...course.forks.values()].flatMap((fork) => fork.line)]
     .map((point) => toScreen(point.x, point.y, level(Math.floor(point.x), Math.floor(point.y))));
@@ -444,7 +448,7 @@ async function main() {
       const p = ground(x, y), r = DESOLATOR.radius * Math.max(spread, 0.1);
       for (let k = 5; k > 0; k--) targetRing.ellipse(p.x, p.y, r * k / 5 * 30 * Math.SQRT2, r * k / 5 * 15 * Math.SQRT2).fill({ color: 0x7cff3a, alpha: 0.12 * Math.min(spread * 2, left) });
     }
-    // A pulsing red ring under a big event's target through its build-up; Chrono swap joins its two tanks by a line; the Kirov's rings the blast on its spot, the Desolator's the radiation on its cell.
+    // A pulsing red ring under a big event's target through its build-up; Chronosphere joins its two tanks by a line; the Kirov's rings the blast on its spot, the Desolator's the radiation on its cell.
     const playing = playingEvent(race);
     const spot = playing?.ship ?? playing?.patch;
     if (spot) {
@@ -517,7 +521,7 @@ async function main() {
       const p = toScreen(x, y, level(lx, ly));
       put(v3Tex[frameOf(r.dx, r.dy)]!, p.x, p.y - 12);
     }
-    // A Chrono swap warps each tank out of the cell the tank left and in at the cell it landed on.
+    // A Chronosphere warps each tank out of the cell the tank left and in at the cell it landed on.
     for (const r of race.racers) {
       if (!r.warp) continue;
       const shown = Math.floor((race.frame + a - r.warp.at) * ANIM_FPS / TICK_HZ);
@@ -565,7 +569,7 @@ async function main() {
       arcs(top.x, top.y, 3 * 30 * Math.SQRT2, 8, 0xffffff);
     }
     for (let i = fxUsed; i < fx.children.length; i++) fx.children[i]!.visible = false;
-    drawOverlay?.(race, shot, chatLink?.online() === false);
+    drawOverlay?.(race, shot, chatLink?.online() === false, gameLink?.offline());
     hud.textContent = hudText(race);
     // For headless checks.
     Object.assign(document.body.dataset, {
@@ -584,7 +588,7 @@ async function main() {
   status.textContent = `${course.file.name} on ${mapPath} (${map.theater}, ${cached ? 'from cache' : 'imported'} in ${loadMs} ms), ideal line ${course.length.toFixed(0)} cells. G: passability and ideal line.`;
   if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race);
   else {
-    lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds.mute,
+    lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
       (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }));
     // Overview's manual frame: drag pans, the wheel zooms toward the cursor.
     const manual = () => (manualFrame ??= { scale: world.scale.x, x: world.position.x, y: world.position.y });
@@ -604,10 +608,17 @@ async function main() {
       f.x = e.clientX - (e.clientX - f.x) * k; f.y = e.clientY - (e.clientY - f.y) * k; f.scale *= k;
     }, { passive: false });
     if (chatSource() === 'streamerbot') chatLink = connectStreamerBot(race);
-    if (chatSource() === 'twitch') chatLink = connectTwitch(race);
+    // One session for both: Twitch spends each refresh token once.
+    const account = chatSource() === 'twitch' || extensionOn() ? twitchSession() : undefined;
+    if (chatSource() === 'twitch') chatLink = connectTwitch(race, { account });
+    if (extensionOn() && account) {
+      gameLink = connectGameLink(race, colours, account);
+      watchGameLink(gameLink.status);
+    }
     if (chatLink) watchChat(chatLink.online);
     if (import.meta.env.DEV) (await import('./race/devPanel.js')).mountDevPanel(race, params, !chatLink);
     if (!setupDone()) showSetup();
+    else if (opensOnExtension({ source: chatSource(), setupDone: true, extensionSeen: extensionSeen() })) showSetup([], 'extension');
   }
   document.body.dataset.ready = String(terrain.missing === 0);
 }

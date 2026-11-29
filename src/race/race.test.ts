@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
-import { CHAT_LOG, chat, commandList, createRace, endRace, eventChips, hypeLive, openJoinWindow, paid, simulateRace, standings, tickRace, type Race, type Racer } from './race.js';
+import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, simulateRace, standings, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
@@ -99,6 +99,22 @@ describe('audience interactions', () => {
     expect(race.chatLog).toHaveLength(CHAT_LOG);
     expect(race.chatLog.at(-2)).toEqual({ viewerId: 'c', name: 'Cody', text: `hello ${CHAT_LOG + 4}` });
     expect(race.chatLog.at(-1)!.text).toBe('!boost Kara');
+  });
+
+  it('acts on an extension press exactly as on the typed command, but leaves it out of the chat log', () => {
+    const run = (via?: 'extension') => {
+      const race = racing(3);
+      const press = (viewerId: string, text: string) => chat(race, { viewerId, name: viewerId, text, ...via ? { via } : {} });
+      race.chatLog.length = 0;
+      return { race, results: [press('a', '!boost'), press('a', '!boost'), press('b', '!missile Zed'), press('b', '!v3'), press('c', '!nuke')] };
+    };
+    const typed = run(), pressed = run('extension');
+    expect(pressed.results).toEqual(typed.results);
+    expect(pressed.results.map((r) => r.ok)).toEqual([true, false, false, true, false]);
+    for (const key of ['feed', 'cooldowns', 'hype', 'sounds'] as const) expect(pressed.race[key]).toEqual(typed.race[key]);
+    expect(pressed.race.racers.map((r) => r.boostUntil)).toEqual(typed.race.racers.map((r) => r.boostUntil)); // same random target
+    expect(typed.race.chatLog).toHaveLength(5);
+    expect(pressed.race.chatLog).toEqual([]);
   });
 
   it('emits sounds for a join and accepted effects', () => {
@@ -217,6 +233,45 @@ describe('audience interactions', () => {
     expect(trace(7)).not.toEqual(trace(8));
     expect(trace(7).some((event) => event.startsWith('shield'))).toBe(true);
     expect(trace(7).some((event) => event.startsWith('v3'))).toBe(true);
+  });
+
+  it('ends the command list with the cheer price of each paid event switched on, only while racing', () => {
+    const race = createRace(course(), ARENA, 1);
+    race.chaos.delete('kirov');
+    openJoinWindow(race, { joinSeconds: 1 });
+    say(race, 'a', '!rhino', 'Kane');
+    ticks(race, 4 * TICK_HZ);
+    expect(race.phase).toBe('racing');
+    expect(commandList(race).slice(-2)).toEqual(['10 bits: Desolator', '50 bits: Chronosphere']);
+    race.chaos.add('kirov');
+    expect(commandList(race).slice(-3)).toEqual(['10 bits: Desolator', '20 bits: Kirov', '50 bits: Chronosphere']);
+    race.paused = true;
+    expect(commandList(race)).toEqual([]);
+    race.paused = false;
+    endRace(race);
+    expect(commandList(race)).toEqual([]);
+  });
+
+  it('lists every chat command on the command board during the join window, grouped by who can use it, following race setup', () => {
+    const race = createRace(course(), ARENA, 1);
+    expect(commandBoard(race)).toEqual([]);
+    openJoinWindow(race, { joinSeconds: 1 });
+    expect(commandBoard(race)).toEqual([
+      { heading: 'Join the race', commands: ['!rhino'] },
+      { heading: 'Racers', commands: ['!shield', '!v3 [back|fwd]'] },
+      { heading: 'Viewers', commands: ['!boost [name]', '!missile [name]', '!tesla [name]', '!nuke'] },
+    ]);
+    race.enabled.delete('shield');
+    race.enabled.delete('v3');
+    race.enabled.delete('missile');
+    race.enabled.add('bridge'); // a course with bridges in play
+    race.chaos.delete('hype');
+    expect(commandBoard(race)).toEqual([
+      { heading: 'Join the race', commands: ['!rhino'] },
+      { heading: 'Viewers', commands: ['!boost [name]', '!tesla [name]', '!bridge B1'] },
+    ]);
+    race.paused = true;
+    expect(commandBoard(race)).toEqual([]);
   });
 
   it('parses names, rejects ambiguous targets without spending cooldown, and shows phase commands', () => {
@@ -592,7 +647,7 @@ describe('course progress', () => {
 
 describe('paid events', () => {
   const redeem = (race: Race, viewerId: string, name: string, reference: string) =>
-    paid(race, { viewerId, name, event: 'chronoSwap', via: 'redemption', reference });
+    paid(race, { viewerId, name, event: 'chronosphere', via: 'redemption', reference });
   const calm = (seed = 1) => {
     const race = racing(seed);
     for (const r of race.racers) if (r.bot) r.botNext = Infinity;
@@ -601,7 +656,7 @@ describe('paid events', () => {
     return race;
   };
 
-  it('plays a Chrono swap redemption in its turn and settles it fulfilled when it lands', () => {
+  it('plays a Chronosphere redemption in its turn and settles it fulfilled when it lands', () => {
     const race = calm();
     const before = standings(race).map((s) => s.name);
     expect(redeem(race, 'v', 'Vera', 'r1')).toEqual({ ok: true, reason: 'queued' });
@@ -717,7 +772,7 @@ describe('paid events', () => {
     expect(race.settlements.slice(2)).toEqual([{ reference: 'r5', outcome: 'refunded' }, { reference: 'r6', outcome: 'refunded' }]);
   });
 
-  it.each([1, 2, 3])('lets every tank but the last still finish after Chrono swaps (seed %i)', (seed) => {
+  it.each([1, 2, 3])('lets every tank but the last still finish after Chronospheres (seed %i)', (seed) => {
     const race = calm(seed);
     race.finishFrames = Infinity;
     for (let n = 0; n < 3; n++) redeem(race, `v${n}`, `V${n}`, `r${n}`);
@@ -1106,7 +1161,7 @@ describe('trial race', () => {
     expect(say(race, 'a', '!boost Bot1')).toEqual({ ok: false, reason: 'ignored' });
     expect(race.feed).toEqual([]);
     paid(race, { viewerId: 'a', name: 'Kane', event: 'kirov', via: 'redemption', reference: 'r1' });
-    paid(race, { viewerId: 'b', name: 'Kara', event: 'chronoSwap', via: 'cheer', bits: 50, reference: '' });
+    paid(race, { viewerId: 'b', name: 'Kara', event: 'chronosphere', via: 'cheer', reference: '' });
     expect([race.queue, race.settlements, race.carried.map((t) => t.by)]).toEqual([[], [{ reference: 'r1', outcome: 'refunded' }], ['Kara']]);
 
     endRace(race);
@@ -1116,7 +1171,7 @@ describe('trial race', () => {
 });
 
 describe('hype meter', () => {
-  const redeem = (race: Race, viewerId: string) => paid(race, { viewerId, name: viewerId, event: 'chronoSwap', via: 'redemption', reference: viewerId });
+  const redeem = (race: Race, viewerId: string) => paid(race, { viewerId, name: viewerId, event: 'chronosphere', via: 'redemption', reference: viewerId });
   const calm = () => {
     const race = racing();
     for (const r of race.racers) if (r.bot) r.botNext = Infinity;
@@ -1240,8 +1295,8 @@ describe('hype meter', () => {
 });
 
 describe('cheers', () => {
-  const cheer = (race: Race, viewerId: string, bits = 50) => paid(race, { viewerId, name: viewerId, event: 'chronoSwap', via: 'cheer', bits, reference: `c:${viewerId}` });
-  const redeem = (race: Race, viewerId: string) => paid(race, { viewerId, name: viewerId, event: 'chronoSwap', via: 'redemption', reference: viewerId });
+  const cheer = (race: Race, viewerId: string, event: PaidEvent = 'chronosphere') => paid(race, { viewerId, name: viewerId, event, via: 'cheer', reference: `c:${viewerId}` });
+  const redeem = (race: Race, viewerId: string) => paid(race, { viewerId, name: viewerId, event: 'chronosphere', via: 'redemption', reference: viewerId });
   const calm = (seed = 1) => {
     const race = racing(seed);
     for (const r of race.racers) if (r.bot) r.botNext = Infinity;
@@ -1250,10 +1305,14 @@ describe('cheers', () => {
     return race;
   };
 
-  it('sets off a Chrono swap only at exactly the price; 49 and 51 do nothing in the game', () => {
+  it('maps exactly 10, 20 and 50 bits to Desolator, Kirov and Chronosphere, and any other amount to nothing', () => {
+    expect([10, 20, 50].map((bits) => cheerEvent(bits))).toEqual(['desolator', 'kirov', 'chronosphere']);
+    for (const bits of [1, 9, 11, 19, 21, 49, 51, 100]) expect(cheerEvent(bits)).toBeUndefined();
+    expect(new Set(Object.values(CHEER_PRICES)).size).toBe(Object.keys(CHEER_PRICES).length); // each amount means one event
+  });
+
+  it('sets off a Chronosphere, never settled', () => {
     const race = calm();
-    for (const bits of [49, 51]) expect(cheer(race, 'v', bits).ok).toBe(false);
-    expect([race.queue, race.feed, race.hype.points]).toEqual([[], [], 0]);
     expect(cheer(race, 'v')).toEqual({ ok: true, reason: 'queued' });
     expect(race.hype.points).toBe(3);
     ticks(race, 3 * TICK_HZ + 1);
@@ -1261,16 +1320,19 @@ describe('cheers', () => {
     expect(race.settlements).toEqual([]); // never settled
   });
 
-  it('takes its price from race setup', () => {
+  it('sets off a Desolator or a Kirov too, each ahead of waiting redemptions', () => {
     const race = calm();
-    race.cheerBits = 100;
-    expect(cheer(race, 'v').ok).toBe(false);
-    expect(cheer(race, 'v', 100)).toEqual({ ok: true, reason: 'queued' });
+    redeem(race, 'r1');
+    tickRace(race); // r1 plays
+    redeem(race, 'r2');
+    expect(cheer(race, 'd', 'desolator')).toEqual({ ok: true, reason: 'queued' });
+    expect(cheer(race, 'k', 'kirov')).toEqual({ ok: true, reason: 'queued' });
+    expect(race.queue.map((t) => [t.by, t.event])).toEqual([['r1', 'chronosphere'], ['d', 'desolator'], ['k', 'kirov'], ['r2', 'chronosphere']]);
   });
 
-  it('does nothing when Chrono swap is switched off', () => {
+  it('does nothing when Chronosphere is switched off', () => {
     const race = calm();
-    race.chaos.delete('chronoSwap');
+    race.chaos.delete('chronosphere');
     expect(cheer(race, 'v').ok).toBe(false);
     expect([race.queue, race.carried, race.settlements]).toEqual([[], [], []]);
   });
@@ -1294,7 +1356,7 @@ describe('cheers', () => {
     for (let i = 0; i < 30; i++) say(race, `fan${i}`, '!boost');
     for (const v of ['n1', 'n2', 'n3', 'n4', 'n5']) say(race, v, '!nuke');
     cheer(race, 'c2');
-    expect(race.queue.map((t) => `${t.event} ${t.by}`)).toEqual(['chronoSwap r1', 'nuke CHAT', 'chronoSwap c1', 'chronoSwap c2', 'chronoSwap r2']);
+    expect(race.queue.map((t) => `${t.event} ${t.by}`)).toEqual(['chronosphere r1', 'nuke CHAT', 'chronosphere c1', 'chronosphere c2', 'chronosphere r2']);
   });
 
   it('carries a cheer waiting at race end, or arriving between races, across the join window to fire first after the countdown', () => {
@@ -1360,15 +1422,36 @@ describe('cheers', () => {
     expect(eventChips(race).map((c) => c.label)).toEqual(['CHRONOSPHERE · Cleo · next race']);
   });
 
-  it('keeps a carried cheer waiting through a race with Chrono swap switched off', () => {
+  it('keeps a carried cheer waiting through a race with Chronosphere switched off', () => {
     const race = calm();
     endRace(race);
     cheer(race, 'Cleo');
-    race.chaos.delete('chronoSwap');
+    race.chaos.delete('chronosphere');
     openJoinWindow(race, { joinSeconds: 1 });
     say(race, 'a', '!rhino', 'Kane');
     untilPhase(race, 'racing');
     expect([race.queue, eventChips(race).map((c) => c.label)]).toEqual([[], ['CHRONOSPHERE · Cleo · next race']]);
+  });
+
+  it('plays an extension cheer with its event switched off, now or carried to the next race', () => {
+    const bought = (race: Race, viewerId: string) => paid(race, { viewerId, name: viewerId, event: 'chronosphere', via: 'cheer', reference: '', extension: true });
+    const race = calm();
+    race.chaos.delete('chronosphere');
+    expect(bought(race, 'Cleo')).toEqual({ ok: true, reason: 'queued' });
+    expect(cheer(race, 'Chad')).toEqual({ ok: false, reason: 'ignored' }); // a chat cheer still does nothing
+    tickRace(race);
+    expect(race.sounds).toContain('chronoSelect');
+    endRace(race); // during its build-up: carried
+    expect(bought(race, 'Cy')).toEqual({ ok: true, reason: 'next race' });
+    expect(cheer(race, 'Chad')).toEqual({ ok: false, reason: 'ignored' });
+    openJoinWindow(race, { joinSeconds: 1 });
+    say(race, 'a', '!rhino', 'Kane');
+    untilPhase(race, 'racing');
+    expect(race.queue.map((t) => t.by)).toEqual(['Cleo', 'Cy']);
+    expect(race.carried).toEqual([]);
+    race.sounds.length = 0;
+    tickRace(race);
+    expect(race.sounds).toContain('chronoSelect');
   });
 
   it('keeps a carried cheer for a real race, not an editor simulation run by bots alone', () => {
@@ -1384,7 +1467,7 @@ describe('cheers', () => {
 });
 
 describe('nuke', () => {
-  const redeem = (race: Race, viewerId: string) => paid(race, { viewerId, name: viewerId, event: 'chronoSwap', via: 'redemption', reference: viewerId });
+  const redeem = (race: Race, viewerId: string) => paid(race, { viewerId, name: viewerId, event: 'chronosphere', via: 'redemption', reference: viewerId });
   let fans = 0;
   /** Fills the meter and has 5 viewers call `!nuke`. */
   const setOff = (race: Race) => {
@@ -1402,18 +1485,18 @@ describe('nuke', () => {
   it('takes the next turn on the 5th call, ahead of waiting paid events, behind the one playing', () => {
     const race = calm();
     redeem(race, 'v');
-    tickRace(race); // v's Chrono swap plays
+    tickRace(race); // v's Chronosphere plays
     redeem(race, 'w');
     setOff(race);
-    expect(race.queue.map((t) => `${t.event} ${t.by}`)).toEqual(['chronoSwap v', 'nuke CHAT', 'chronoSwap w']);
+    expect(race.queue.map((t) => `${t.event} ${t.by}`)).toEqual(['chronosphere v', 'nuke CHAT', 'chronosphere w']);
     expect(race.queue[1]!.callers).toEqual(['N1', 'N2', 'N3', 'N4', 'N5']);
     const idle = calm();
     redeem(idle, 'w');
     setOff(idle);
-    expect(idle.queue.map((t) => t.event)).toEqual(['nuke', 'chronoSwap']);
+    expect(idle.queue.map((t) => t.event)).toEqual(['nuke', 'chronosphere']);
     const first = idle.queue[0];
     setOff(idle); // a second nuke waits behind the first
-    expect(idle.queue.map((t) => t.event)).toEqual(['nuke', 'nuke', 'chronoSwap']);
+    expect(idle.queue.map((t) => t.event)).toEqual(['nuke', 'nuke', 'chronosphere']);
     expect(idle.queue[0]).toBe(first);
   });
 

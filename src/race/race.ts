@@ -20,6 +20,7 @@ const COMMANDS = {
 } as const;
 type Interaction = Exclude<keyof typeof COMMANDS, 'rhino'>;
 const interactions = Object.keys(COMMANDS).filter((verb): verb is Interaction => verb !== 'rhino');
+const label = (verb: keyof typeof COMMANDS) => `!${verb}${COMMANDS[verb].hint}`;
 
 export type Phase = 'idle' | 'join' | 'countdown' | 'racing' | 'results' | 'cancelled';
 
@@ -30,6 +31,8 @@ export interface ChatLine {
   /** Display name as the stream shows it. */
   name: string;
   text: string;
+  /** A Twitch extension button press: acts as the typed command, but never shows in the chat panel. */
+  via?: 'extension';
 }
 
 /** What a chat line did. `reason: 'ignored'` = silent: nothing shows on stream. */
@@ -43,24 +46,32 @@ export interface ChatResult {
  * Kirov's is open-ended: it lands with its last bomb).
  */
 // ponytail: the Kirov's Infinity build-up keeps it playing until `kirovRun` sets its real landing; a per-event phase if more events wait like this.
-export const BIG_EVENTS = { chronoSwap: { label: 'CHRONOSPHERE', buildUp: 3 }, nuke: { label: 'NUKE', buildUp: 3 }, kirov: { label: 'KIROV', buildUp: Infinity }, desolator: { label: 'DESOLATOR', buildUp: 2 } } as const;
+export const BIG_EVENTS = { chronosphere: { label: 'CHRONOSPHERE', buildUp: 3 }, nuke: { label: 'NUKE', buildUp: 3 }, kirov: { label: 'KIROV', buildUp: Infinity }, desolator: { label: 'DESOLATOR', buildUp: 2 } } as const;
 export type BigEvent = keyof typeof BIG_EVENTS;
+/** A big event one viewer pays for with a cheer: every big event but the nuke. */
+export type PaidEvent = Exclude<BigEvent, 'nuke'>;
+/** Each paid event's name, as viewers see it in the command list. */
+export const PAID_TITLES: Record<PaidEvent, string> = { kirov: 'Kirov', desolator: 'Desolator', chronosphere: 'Chronosphere' };
 /**
- * The channel-point reward each paid event is redeemed with (#102): its title (ASCII, at most 45 characters, viewer-facing
- * only, so Chrono swap's may say Chronosphere) and the prompt viewers see (at most 200).
+ * The channel-point rewards and what each sets off: its title (ASCII, at most 45 characters, viewer-facing only) and the
+ * prompt viewers see (at most 200). None yet: paid events are cheers only (#184); the redemption path stays for later rewards.
  */
-export const REWARDS: Record<Exclude<BigEvent, 'nuke'>, { title: string; prompt: string }> = {
-  kirov: { title: 'Kirov', prompt: 'A Kirov airship hovers ahead of the leading tank and bombs every tank that comes near: stunned and knocked back. Shields block it. Refunded if no tank comes near.' },
-  desolator: { title: 'Desolator', prompt: 'Radiation lands on the track just ahead of the leading tank for about 15 s and slows every tank in it, most at its centre. Shields ignore it.' },
-  chronoSwap: { title: 'Chronosphere', prompt: 'Swaps two random tanks still racing: one from the front half of the standings, one from the back half. Shielded tanks are safe.' },
-};
+export const REWARDS: Partial<Record<PaidEvent, { title: string; prompt: string }>> = {};
+/** Titles of the rewards paid events had before they became cheers only (#184): their redemptions are refunded. */
+export const RETIRED_REWARDS = ['Kirov', 'Desolator', 'Chronosphere'];
+/** The bits a chat cheer must be exactly to set off each paid event (#175); distinct, so each amount means one event. */
+export const CHEER_PRICES: Record<PaidEvent, number> = { desolator: 10, kirov: 20, chronosphere: 50 };
+/** The paid event a chat cheer of this many bits sets off, if any: an ordinary cheer sets off nothing. */
+export function cheerEvent(bits: number): PaidEvent | undefined {
+  return (Object.keys(CHEER_PRICES) as PaidEvent[]).find((event) => CHEER_PRICES[event] === bits);
+}
 /** What race setup can switch off: the hype meter (and with it the nuke) and each paid event. */
-export type Chaos = 'hype' | Exclude<BigEvent, 'nuke'>;
+export type Chaos = 'hype' | PaidEvent;
 /** Every chaos option, all on by default. */
-export const CHAOS: Chaos[] = ['hype', ...(Object.keys(BIG_EVENTS) as BigEvent[]).filter((event): event is Exclude<BigEvent, 'nuke'> => event !== 'nuke')];
+export const CHAOS: Chaos[] = ['hype', ...(Object.keys(BIG_EVENTS) as BigEvent[]).filter((event): event is PaidEvent => event !== 'nuke')];
 /** Frames from one big event landing to the next one's turn. */
 const EVENT_GAP = 10 * TICK_HZ;
-/** Frames a cheer-paid Chrono swap with no valid pair waits before trying again. */
+/** Frames a cheer-paid Chronosphere with no valid pair waits before trying again. */
 const CHEER_RETRY = 10 * TICK_HZ;
 /** Seconds the nuke falls before impact, under the siren. */
 export const NUKE_FALL = 2.1;
@@ -99,8 +110,8 @@ export interface PaidLine {
   name: string;
   event: BigEvent;
   via: 'redemption' | 'cheer';
-  /** The cheer's bit amount. */
-  bits?: number;
+  /** A cheer bought in the Twitch extension: it plays even with its event switched off (#170). */
+  extension?: boolean;
   /** The source's opaque redemption reference, handed back in a settlement. */
   reference: string;
 }
@@ -120,10 +131,12 @@ export interface Turn {
   reference: string | undefined;
   /** Set off by a cheer: never fails, tries again `CHEER_RETRY` later or carries over to the next race instead. */
   cheer: boolean;
+  /** Bought in the Twitch extension: skips the race-setup switch, now and when carried. */
+  extension?: boolean;
   /** Race frame a cheer whose swap had no valid pair may take its turn again; it keeps its place meanwhile. */
   retryAt: number;
   lands: number | undefined;
-  /** Chrono swap: the front-half and back-half tanks; nuke: the leading tank. */
+  /** Chronosphere: the front-half and back-half tanks; nuke: the leading tank. */
   picks: Racer[];
   /** Nuke: the viewers who called it. */
   callers: string[];
@@ -172,7 +185,7 @@ export interface Racer {
   protectedUntil: number;
   botNext: number;
   botV3Next: boolean;
-  /** The last Chrono swap: the cells left and landed on, and the race frame. */
+  /** The last Chronosphere: the cells left and landed on, and the race frame. */
   warp: { from: Cell; to: Cell; at: number } | undefined;
   /** The last knockback, drawn only: the cells the tank is thrown back along, from the one it was caught on to the one it landed on, and the race frame. */
   knock: { path: Spot[]; at: number } | undefined;
@@ -224,8 +237,6 @@ export interface Race {
   chatWide: number;
   /** The hype meter and paid events switched on for this race; setup can select a subset. */
   chaos: Set<Chaos>;
-  /** The operator's Chrono swap price in bits: only a cheer of exactly this sets one off. */
-  cheerBits: number;
   /** Cheers waiting for the next race, in order: they survive `openJoinWindow` and take the first turns after its countdown. */
   carried: Turn[];
   /** Radiation the Desolator left on the course, until it fades. */
@@ -238,6 +249,8 @@ export interface Race {
 export const CHAT_LOG = 30;
 
 export interface Standing {
+  /** Undefined for bots. */
+  viewerId: string | undefined;
   name: string;
   bot: boolean;
   colour: number;
@@ -249,15 +262,34 @@ export interface Standing {
 
 export function createRace(course: Course, grid: CellGrid, seed: number): Race {
   const bridgeGrid = 'bridge' in grid && 'bridges' in grid ? grid as BridgeGrid : undefined;
-  return { course, field: createField(grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), cheerBits: 50, carried: [], radiation: [], chatLog: [] };
+  return { course, field: createField(grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], chatLog: [] };
 }
 
 export function commandList(race: Race): string[] {
   if (race.paused || race.trial) return [];
-  if (race.phase === 'join') return [`!rhino${COMMANDS.rhino.hint}`];
+  if (race.phase === 'join') return [label('rhino')];
   if (race.phase !== 'racing') return [];
   return [...interactions.filter((verb) => race.enabled.has(verb))
-    .map((verb) => `!${verb}${COMMANDS[verb].hint}${COMMANDS[verb].racers ? ' (racers)' : ''}`), ...armed(race) ? ['!nuke'] : []];
+    .map((verb) => `${label(verb)}${COMMANDS[verb].racers ? ' (racers)' : ''}`), ...armed(race) ? ['!nuke'] : [],
+    ...(Object.keys(CHEER_PRICES) as PaidEvent[]).filter((event) => race.chaos.has(event)).sort((a, b) => CHEER_PRICES[a] - CHEER_PRICES[b])
+      .map((event) => `${CHEER_PRICES[event]} bits: ${PAID_TITLES[event]}`)];
+}
+
+/** One row of the command board: who may use its commands, and those commands with their argument hints. */
+export interface CommandGroup {
+  heading: string;
+  commands: string[];
+}
+
+/** The command board (join window only): every command race setup leaves on, grouped by who can use it. */
+export function commandBoard(race: Race): CommandGroup[] {
+  if (race.phase !== 'join' || race.paused || race.trial) return [];
+  const on = interactions.filter((verb) => race.enabled.has(verb));
+  return [
+    { heading: 'Join the race', commands: [label('rhino')] },
+    { heading: 'Racers', commands: on.filter((verb) => COMMANDS[verb].racers).map(label) },
+    { heading: 'Viewers', commands: [...on.filter((verb) => !COMMANDS[verb].racers).map(label), ...hypeLive(race) ? ['!nuke'] : []] },
+  ].filter((group) => group.commands.length);
 }
 
 /** Operator: opens the join window (default 90 s); the finish timer (default 60 s) starts at the first finish. */
@@ -294,7 +326,7 @@ const IGNORED: ChatResult = { ok: false, reason: 'ignored' };
 
 /** The chat-command contract: every line from every source comes through here. */
 export function chat(race: Race, line: ChatLine): ChatResult {
-  race.chatLog.push(line);
+  if (line.via !== 'extension') race.chatLog.push(line);
   if (race.chatLog.length > CHAT_LOG) race.chatLog.shift();
   if (race.paused || race.trial) return IGNORED;
   const words = line.text.trim().toLowerCase().split(/\s+/);
@@ -372,6 +404,11 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   return { ok: true, reason: `${verb} ${target.name}` };
 }
 
+/** Seconds a viewer's cooldown runs after `result` of their `verb`: the command's own after a success, what a cooldown bounce says is left. */
+export function cooldownAfter(verb: Interaction, { ok, reason }: ChatResult): number {
+  return ok ? COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
+}
+
 /** `!nuke` while armed: free, and each viewer counts once per armed spell. */
 function callNuke(race: Race, line: ChatLine): ChatResult {
   const { hype } = race;
@@ -391,17 +428,17 @@ function callNuke(race: Race, line: ChatLine): ChatResult {
 
 /**
  * The paid entry: queues a redemption during a race, refunds it outside one or when its event is switched off; a cheer
- * of exactly the price queues ahead of redemptions, and does nothing while Chrono swap is switched off.
+ * queues ahead of redemptions, and does nothing while its event is switched off unless bought in the extension. Chat
+ * sources pick a cheer's event with `cheerEvent`.
  */
 export function paid(race: Race, line: PaidLine): ChatResult {
-  const cheer = line.via === 'cheer';
-  if (cheer && (line.event !== 'chronoSwap' || line.bits !== race.cheerBits)) return IGNORED;
-  if (line.event === 'nuke' || !race.chaos.has(line.event)) {
+  const cheer = line.via === 'cheer', extension = cheer && line.extension === true;
+  if (line.event === 'nuke' || (!extension && !race.chaos.has(line.event))) {
     if (cheer) return IGNORED;
     settle(race, line.reference, 'refunded');
     return { ok: false, reason: 'switched off' };
   }
-  const turn: Turn = { event: line.event, viewerId: line.viewerId, by: line.name, reference: cheer ? undefined : line.reference, cheer, retryAt: 0, lands: undefined, picks: [], callers: [], firstAway: undefined, ship: undefined, patch: undefined };
+  const turn: Turn = { event: line.event, viewerId: line.viewerId, by: line.name, reference: cheer ? undefined : line.reference, cheer, extension, retryAt: 0, lands: undefined, picks: [], callers: [], firstAway: undefined, ship: undefined, patch: undefined };
   if (cheer && !viewersRacing(race)) {
     race.carried.push(turn);
     return { ok: true, reason: 'next race' };
@@ -461,11 +498,11 @@ function playEvents(race: Race): void {
   if (due < 0) return;
   const turn = race.queue.splice(due, 1)[0]!;
   race.queue.unshift(turn);
-  const nuke = turn.event === 'nuke', kirov = turn.event === 'kirov', desolator = turn.event === 'desolator', aim = turn.event === 'chronoSwap' ? swapPicks : leaderTarget;
+  const nuke = turn.event === 'nuke', kirov = turn.event === 'kirov', desolator = turn.event === 'desolator', aim = turn.event === 'chronosphere' ? swapPicks : leaderTarget;
   if (turn.lands === undefined) {
     if (!aim(race, turn)) return fizzle(race);
     turn.lands = race.frame + BIG_EVENTS[turn.event].buildUp * TICK_HZ;
-    race.sounds.push({ nuke: 'nukeLaunch', chronoSwap: 'chronoSelect', kirov: 'kirovCreated', desolator: 'desolatorVoice' }[turn.event]);
+    race.sounds.push({ nuke: 'nukeLaunch', chronosphere: 'chronoSelect', kirov: 'kirovCreated', desolator: 'desolatorVoice' }[turn.event]);
     // ponytail: aimed by top speed on clear ground; a slower leading tank meets it later, a faster one is over its edge.
     if (desolator) {
       const { x, y } = lineAt(race.course, turn.picks[0]!.progress + DESOLATOR.ahead);
@@ -490,7 +527,7 @@ function playEvents(race: Race): void {
       race.sounds.push('desolatorDeploy');
       post(race, `${turn.by} ▸ ${BIG_EVENTS.desolator.label} ▸ ${turn.picks[0]!.name}`);
     } else {
-      if (!chronoSwap(race, turn.picks[0]!, turn.picks[1]!)) return fizzle(race);
+      if (!chronosphere(race, turn.picks[0]!, turn.picks[1]!)) return fizzle(race);
       race.sounds.push('chrono');
       post(race, `${turn.by} ▸ ${BIG_EVENTS[turn.event].label} ▸ ${turn.picks[0]!.name} ⇄ ${turn.picks[1]!.name}`);
     }
@@ -620,7 +657,7 @@ function fizzle(race: Race): void {
 }
 
 /**
- * Keeps each Chrono swap pick that is still racing unshielded, else picks again from its half of the tanks still
+ * Keeps each Chronosphere pick that is still racing unshielded, else picks again from its half of the tanks still
  * racing; false with no valid pair.
  */
 function swapPicks(race: Race, turn: Turn): boolean {
@@ -635,7 +672,7 @@ function swapPicks(race: Race, turn: Turn): boolean {
 }
 
 /** Two moves: each tank lands on (or beside) the other's cell and drives on with its waypoints. False if one can't land. */
-function chronoSwap(race: Race, a: Racer, b: Racer): boolean {
+function chronosphere(race: Race, a: Racer, b: Racer): boolean {
   const { field, course } = race;
   const goal = (r: Racer) => r.fork && course.forks.get(r.fork.from)!.via[r.fork.nextVia] || course.waypoints[r.next] || course.finish;
   const reaches = (r: Racer) => (s: Spot) => findRoute(field.grid, s, goal(r)) !== undefined;
@@ -804,8 +841,8 @@ export function tickRace(race: Race): void {
   if (race.phase === 'join' && --race.timer <= 0) closeJoinWindow(race);
   else if (race.phase === 'countdown' && --race.timer <= 0) {
     race.phase = 'racing';
-    // A cheer for an event switched off this race keeps waiting for one that has it on.
-    const due = viewersRacing(race) ? race.carried.filter((t) => t.event !== 'nuke' && race.chaos.has(t.event)) : [];
+    // A chat cheer for an event switched off this race keeps waiting for one that has it on; an extension cheer plays.
+    const due = viewersRacing(race) ? race.carried.filter((t) => t.event !== 'nuke' && (t.extension || race.chaos.has(t.event))) : [];
     race.queue.push(...due);
     race.carried = race.carried.filter((t) => !due.includes(t));
   }
@@ -910,5 +947,5 @@ const ranked = (race: Race) => [...race.racers]
 /** Every tank: finished ones in finish order, then by course progress; ties broken by seed. */
 export function standings(race: Race): Standing[] {
   const len = race.course.length || 1;
-  return ranked(race).map((r) => ({ name: r.name, bot: r.bot, colour: r.colour, progress: r.finishedAt === undefined ? Math.min(r.progress / len, 1) : 1, finishTime: r.finishedAt === undefined ? undefined : r.finishedAt / TICK_HZ }));
+  return ranked(race).map((r) => ({ viewerId: r.viewerId, name: r.name, bot: r.bot, colour: r.colour, progress: r.finishedAt === undefined ? Math.min(r.progress / len, 1) : 1, finishTime: r.finishedAt === undefined ? undefined : r.finishedAt / TICK_HZ }));
 }
