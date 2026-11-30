@@ -28,6 +28,10 @@ _Avoid_: Map maker, designer
 One round of the game, from the join window opening until every tank but one has finished (the last still racing places last), the finish timer runs out or the operator ends it. A race the operator ends before it has got far enough is cancelled and has no results.
 _Avoid_: Game, match, round
 
+**Splash**:
+The on-stream screen while the game starts: the logo over black with a progress line under it, fading into the battlefield once it is drawn. A startup error stays on it.
+_Avoid_: Loading screen, title card, starting card
+
 **Race setup**:
 The on-stream screen between races where the operator picks the course and the race's options, then opens the join window; it remembers the last choices.
 _Avoid_: Lobby, menu, settings
