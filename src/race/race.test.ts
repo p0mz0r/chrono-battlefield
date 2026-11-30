@@ -1508,7 +1508,7 @@ describeInstall('bundled and release courses', () => {
     const file = COURSES[path]!;
     // A custom map ships in courses/maps; its theater art still comes from the install.
     const read = file.source === 'shipped'
-      ? async (p: string, offset?: number, length?: number) => p === file.map ? new Uint8Array(readFileSync(`courses/maps/${p}`)) : readFromDir(p, offset, length)
+      ? async (p: string, offset?: number, length?: number) => p === file.map ? new Uint8Array(readFileSync(`courses/maps/${p}`)).subarray(offset ?? 0, offset === undefined ? undefined : offset + length!) : readFromDir(p, offset, length)
       : readFromDir;
     const course = loadCourse(file, await read(file.map), (await importBattlefield(read, file.map)).grid);
     expect(course.startGrid).toHaveLength(10);
