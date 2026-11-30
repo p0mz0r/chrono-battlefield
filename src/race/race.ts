@@ -968,14 +968,24 @@ export function ticksDue(acc: number, seconds: number, speed: number): [ticks: n
 /** Seconds left on the start countdown (3, 2, 1), the join window or the finish timer. */
 export const secondsLeft = (race: Race) => Math.ceil(race.timer / TICK_HZ);
 
+/** A race under way: its join window, countdown or the race itself. */
+export const running = (race: Race) => ['join', 'countdown', 'racing'].includes(race.phase);
+
 /** Operator: cancels a young race, or builds the same results as an expired finish timer. */
 export function endRace(race: Race): void {
-  if (!['join', 'countdown', 'racing'].includes(race.phase)) return;
+  if (!running(race)) return;
   const progress = race.racers.length ? race.racers.reduce((sum, r) => sum + (r.finishedAt === undefined ? r.progress / race.course.length : 1), 0) / race.racers.length : 0;
   race.phase = race.phase === 'racing' && progress >= 0.5 ? 'results' : 'cancelled';
   race.paused = false;
   race.results = race.phase === 'results' ? standings(race) : [];
   refundQueue(race);
+}
+
+/** Course editor: stops a trial race with no results, clears it off the battlefield, and goes back to idle. */
+export function stopRace(race: Race): void {
+  endRace(race);
+  openJoinWindow(race); // its reset clears tanks, missiles, drones, radiation and the rest
+  race.phase = 'idle';
 }
 
 /**

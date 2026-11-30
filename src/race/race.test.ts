@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
-import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
+import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, stopRace, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
@@ -608,6 +608,21 @@ describe('ending', () => {
     ticks(countdown, TICK_HZ);
     endRace(countdown);
     expect(countdown.phase).toBe('cancelled');
+  });
+
+  it('stops a trial race past halfway straight back to idle, with nothing left on the battlefield', () => {
+    const race = createRace(course(), 1);
+    simulateRace(race, race.course, 10);
+    ticks(race, 3 * TICK_HZ + 1);
+    for (const r of race.racers) r.progress = race.course.length * 0.8;
+    race.radiation.push({ x: 0, y: 0, until: race.frame + 1000 } as Race['radiation'][number]);
+    race.feed.push('x');
+    stopRace(race);
+    expect(race.phase).toBe('idle');
+    expect(race.results).toEqual([]);
+    expect([race.racers, race.field.tanks, race.radiation, race.missiles, race.drones, race.feed, race.queue]).toEqual([[], [], [], [], [], [], []]);
+    simulateRace(race, race.course, 10);
+    expect([race.phase, race.racers.length]).toEqual(['countdown', 10]);
   });
 
   it('pause freezes chat, cooldowns, protections and the finish timer', () => {
