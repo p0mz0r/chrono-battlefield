@@ -400,6 +400,7 @@ async function main() {
     for (const [r, v] of views) if (!race.racers.includes(r)) { // a new race
       v.view.destroy({ children: true });
       v.tag.destroy({ children: true });
+      v.shadow.destroy();
       views.delete(r);
     }
     if (race.phase === 'join' && lastPhase !== 'join') manualFrame = undefined;
