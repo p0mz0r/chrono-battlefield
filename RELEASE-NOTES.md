@@ -7,7 +7,7 @@ release page show these sections.
 ## Unreleased
 
 - **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
-- **!missile:** the missile now stuns every tank in its way, on the way to its target and as it flies on past it; a shield still stops it.
+- **!missile:** the missile now stuns every tank in its way, on the way to its target and as it flies on past it; a shield spares only its own tank.
 
 ## 0.2.0
 

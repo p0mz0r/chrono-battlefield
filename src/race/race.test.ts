@@ -366,10 +366,11 @@ describe('audience interactions', () => {
     expect(race.feed).toEqual(['Vera ▸ boost ▸ Kane', 'Kara ▸ shield ▸ Kara', 'Xan ▸ missile ▸ Bot2', 'Zed: unknown name']);
     expect(say(race, 'y', '!missile Kara', 'Yan').ok).toBe(true);
     ticks(race, Math.round(1.5 * TICK_HZ));
-    // Kane, parked in its way, is hit; Kara's shield stops it.
-    expect(race.feed.slice(-2)).toEqual(['Zed: unknown name', 'Yan ▸ missile ▸ Kane']);
+    // Kane, parked in its way, is hit; Kara's shield spares Kara, and the missile flies on.
+    expect(race.feed).toContain('Yan ▸ missile ▸ Kane');
+    expect(race.feed.join()).not.toContain('missile ▸ Kara');
     expect(race.racers.find((r) => r.name === 'Kara')!.stunUntil).toBe(0);
-    expect(race.missiles).toEqual([]);
+    expect(race.missiles).toHaveLength(1);
   });
 
   it('names every tank a Tesla strike stuns', () => {
@@ -386,7 +387,7 @@ describe('audience interactions', () => {
     expect(race.feed.join()).not.toContain(far.name);
   });
 
-  it('a missile stuns every tank in its way to the target and beyond, then flies off; a shield stops it', () => {
+  it('a missile stuns every tank in its way to the target and beyond, then flies off; a shield spares only its tank', () => {
     const race = racing();
     for (const r of race.racers) { r.botNext = Infinity; r.tank!.stunnedUntil = 1000; }
     const [kane, before, after, aside, shielded] = race.racers as [Racer, Racer, Racer, Racer, Racer];
@@ -406,7 +407,7 @@ describe('audience interactions', () => {
     ticks(race, 5 * TICK_HZ);
     expect(race.missiles).toEqual([]);
 
-    // A shield in the way takes the missile: the tank behind it is spared.
+    // A shielded tank in the way is spared, and the missile flies on to the tank behind it.
     ticks(race, 10 * TICK_HZ);
     for (const [r, x, y] of [[shielded, 13, 10], [aside, 16, 13]] as const) {
       r.tank!.x = (x + 0.5) * 256; r.tank!.y = (y + 0.5) * 256;
@@ -414,9 +415,9 @@ describe('audience interactions', () => {
     }
     shielded.shieldUntil = race.frame + 6 * TICK_HZ;
     expect(say(race, 'z', `!missile ${aside.name}`, 'Zed').ok).toBe(true);
-    ticks(race, 3 * TICK_HZ);
-    expect(aside.stunUntil).toBeLessThan(race.frame);
-    expect(race.missiles).toEqual([]);
+    ticks(race, 2 * TICK_HZ);
+    expect(shielded.stunUntil).toBe(0);
+    expect(aside.stunUntil).toBeGreaterThan(race.frame);
   });
 
   it('names the tank a V3 strikes, and a bot shielding itself', () => {

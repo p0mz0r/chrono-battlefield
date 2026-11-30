@@ -1002,7 +1002,8 @@ function drive(race: Race) {
   for (const r of race.racers) if (r.tank) r.tank.speedFactor = (r.boostUntil > race.frame ? 1.5 : 1) * irradiated(race, r) * (r.dronedUntil > race.frame ? WAR_FACTORY.speed : 1);
   if (race.chaos.has('warFactory')) warFactories(race);
   race.drones = race.drones.filter((d) => driveDrone(race, d));
-  // A missile homes on its target, stuns every tank in its way there and beyond, then flies off; a shield stops it.
+  // A missile homes on its target, stuns every tank in its way there and beyond, then flies off; a shield spares only
+  // the tank it is on.
   for (let i = race.missiles.length - 1; i >= 0; i--) {
     const m = race.missiles[i]!, px = m.x, py = m.y;
     if (m.target?.finishedAt !== undefined) m.target = undefined;
@@ -1017,16 +1018,13 @@ function drive(race: Race) {
         return { r, along: x * ux + y * uy, aside: Math.abs(x * uy - y * ux) };
       }).filter(({ r, along, aside }) => (r === m.target && ticksLeft === 1) || (along >= 0 && along <= step && aside <= 0.55))
       .sort((a, b) => a.along - b.along);
-    let stopped = false;
     for (const { r } of inWay) {
       m.struck.push(r);
       race.sounds.push('missileImpact');
-      stopped = r.shieldUntil > race.frame;
       hit(race, r, 'missile', m.named && r === m.target, m.by);
       if (r === m.target) m.target = undefined;
-      if (stopped) break;
     }
-    if (stopped || (!m.target && m.left <= 0)) race.missiles.splice(i, 1);
+    if (!m.target && m.left <= 0) race.missiles.splice(i, 1);
   }
   for (let i = race.v3s.length - 1; i >= 0; i--) {
     const v3 = race.v3s[i]!, px = v3.x, py = v3.y;
