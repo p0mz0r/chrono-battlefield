@@ -49,8 +49,12 @@ The short 3-2-1 after the join window closes, ending with every tank driving off
 _Avoid_: Join window, starting countdown
 
 **Tank**:
-The unit on the battlefield, owned by a racer or driven as a bot.
+The vehicle a racer or bot drives on a land course: a Rhino. Rules written for tanks apply to ships too unless they say otherwise.
 _Avoid_: Unit, vehicle, car
+
+**Ship**:
+The vessel a racer or bot drives on a naval course: an Allied Destroyer. Every rule for tanks holds for ships unless it names an exception.
+_Avoid_: Boat, destroyer (as the general term)
 
 **Bot**:
 A tank in the race that no racer owns, added to fill a thin field and labelled as a bot; it competes and places like any other tank.
@@ -312,6 +316,14 @@ _Avoid_: Battlefield, scenario
 **Course**:
 A start grid, ordered waypoints and a finish area laid over a battlefield; tanks find their own way between waypoints. One battlefield can carry many courses.
 _Avoid_: Path, track, route
+
+**Land course**:
+A course raced on land cells and bridges; water is impassable. Every course is a land course unless its course maker made it naval.
+_Avoid_: Ground course, normal course
+
+**Naval course**:
+A course raced by Allied Destroyers on water only; land and beach are impassable. A course is land or naval for every race run on it, never mixed.
+_Avoid_: Naval mode, game mode, sea course
 
 **Course file**:
 One file, `<name>.rhino-course.json`, that carries a course to an operator, with its custom map inside when it has one; the operator imports it in race setup.
