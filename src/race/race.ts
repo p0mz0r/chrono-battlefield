@@ -65,7 +65,7 @@ export const PAID_TITLES: Record<PaidEvent, string> = { kirov: 'Kirov', desolato
  */
 export const REWARDS: Partial<Record<Reward, { title: string; prompt: string; cost: number }>> = {
   magnetron: { title: 'Magnetron', prompt: 'A Yuri Magnetron lifts a random tank from the front half of the race with its magnetic beam and pulls it about 5 cells back through the air. Waits its turn with the other big events.', cost: 5000 },
-  tesla: { title: 'Tesla', prompt: 'A Soviet Tesla tank rolls up beside a random tank still racing, charges for 2 seconds and stuns every tank within 3 cells.', cost: 250 },
+  tesla: { title: 'Tesla', prompt: 'A Soviet Tesla tank chronoshifts in beside a random tank still racing, charges for 2 seconds and stuns every tank within 3 cells.', cost: 250 },
 };
 /** What a channel-point reward sets off: the Magnetron, a big event, or a Tesla strike, an instant audience interaction. */
 export type Reward = 'magnetron' | 'tesla';
@@ -1125,6 +1125,7 @@ function drive(race: Race) {
     race.teslas.splice(i, 1);
     race.sounds.push('teslaStrike');
     settle(race, strike.reference, 'fulfilled');
+    // Never named (a random tank), so no tank it stuns gets a named hit's protection.
     for (const r of race.racers) if (r.finishedAt === undefined && r.tank && Math.hypot(r.tank.x / 256 - strike.x, r.tank.y / 256 - strike.y) <= 3) hit(race, r, 'tesla', false, strike.by);
   }
   playEvents(race);
