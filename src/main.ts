@@ -511,8 +511,8 @@ async function main() {
     missiles.clear();
     beams.clear();
     fxUsed = 0;
-    // Rockets are a few pixels at true size once the camera zooms out, so they keep twice their full-zoom size on screen.
-    const rocketScale = Math.max(1, 2 / world.scale.x);
+    // Rockets are a few pixels at true size once the camera zooms out, so they keep 1.5× their full-zoom size on screen.
+    const rocketScale = Math.max(1, 1.5 / world.scale.x);
     for (const m of race.missiles) {
       const t = m.target.tank!, tx = t.x / LEPTONS_PER_CELL, ty = t.y / LEPTONS_PER_CELL;
       const flight = Math.min((race.frame + a - m.launched) / (m.arrives - m.launched), 1);
