@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mapHash, type CourseFile } from './course.js';
-import { exportCourse, readCourseFile } from './courseFile.js';
+import { exportCourse, markRemoved, offeredCourses, readCourseFile } from './courseFile.js';
 
 const custom = new Uint8Array(300_000).map((_, i) => i * 7);
 const install = new TextEncoder().encode('install map');
@@ -34,6 +34,16 @@ it('refuses other files, a map that does not match, and a missing or different i
   await expect(readCourseFile('gone.rhino-course.json', exportCourse(missing), installMaps)).rejects.toThrow("gone.rhino-course.json needs the install map Gone.mmx, which your install doesn't have or has in a different version");
   const other = course('install', new TextEncoder().encode('older version'));
   await expect(readCourseFile('old.rhino-course.json', exportCourse(other), installMaps)).rejects.toThrow('needs the install map Hills.mmx');
+});
+
+it('offers changed release courses by name, except one the operator removed in race setup', () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
+  const oasis = course('install', install), dunes = { ...course('install', install), name: 'Dune Loop' };
+  markRemoved('imported/dune-loop', true);
+  const offered = offeredCourses({ 'oasis.rhino-course.json': exportCourse(oasis), 'dunes.rhino-course.json': exportCourse(dunes), 'junk.rhino-course.json': 'not json' });
+  expect(offered).toEqual([{ file: 'oasis.rhino-course.json', name: 'Oasis Run' }]);
+  vi.unstubAllGlobals();
 });
 
 it('keeps war factories in exported courses and rejects a malformed one', async () => {

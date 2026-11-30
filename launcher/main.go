@@ -4,7 +4,6 @@ package main
 
 import (
 	"embed"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -36,7 +35,8 @@ func main() {
 	if err != nil {
 		fail(err.Error())
 	}
-	dir := filepath.Dir(exe)
+	// The course files beside the exe, and the release versions of them the page offers to replace (#270).
+	courses, offered := filepath.Join(filepath.Dir(exe), "courses"), filepath.Join(appData, "release-courses")
 	url := "http://" + host + "/"
 	listener, err := net.Listen("tcp", host)
 	if err != nil {
@@ -75,6 +75,8 @@ func main() {
 			}
 			messageBox("The update failed: "+err.Error()+". Starting version "+version+".", mbIconWarning)
 		}
+		// This exe's own release courses, not the updater's: the exe that performed an update predates them (#270).
+		syncCourses(releases, "v"+version, courses, offered)
 	}
 	game, _ := fs.Sub(dist, "dist")
 	s := newServer(game, host, idleGrace)
@@ -91,21 +93,7 @@ func main() {
 			f.Close()
 		}
 	})
-	// The course files in courses\ beside the exe, by name, for the page to import on start (#161).
-	s.mux.HandleFunc("GET /__courses", func(w http.ResponseWriter, r *http.Request) {
-		files := map[string]string{}
-		names, _ := filepath.Glob(filepath.Join(dir, "courses", "*.rhino-course.json"))
-		for _, name := range names {
-			if stat, err := os.Stat(name); err == nil && stat.Size() < 8<<20 {
-				if text, err := os.ReadFile(name); err == nil {
-					files[filepath.Base(name)] = string(text)
-				}
-			}
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		json.NewEncoder(w).Encode(files)
-	})
+	courseRoutes(s.mux, courses, offered)
 	go http.Serve(listener, s)
 	closed := make(chan struct{})
 	go func() {

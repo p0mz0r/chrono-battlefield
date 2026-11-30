@@ -17,7 +17,7 @@ import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV,
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
-import { importedCourses, importFolder } from './race/courseFile.js';
+import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
 import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
 
 // The race page: a bundled course over its battlefield, the race as the stream sees it (camera modes in race/camera.ts,
@@ -127,6 +127,8 @@ async function main() {
   // The launcher serves the course files beside the exe (courses\, the release's own included); new ones join `imported`.
   const folder = edit || import.meta.env.DEV ? {} : await fetch('/__courses').then((res) => res.json() as Promise<Record<string, string>>).catch(() => ({}));
   const report = await importFolder(folder, imported, (path) => readInstall(path));
+  // Release courses that differ from the operator's file in courses\: race setup asks which to replace (#270).
+  const offered = offeredCourses(edit || import.meta.env.DEV ? {} : await fetch('/__courses/offered').then((res) => res.json() as Promise<Record<string, string>>).catch(() => ({})));
   const courses: Record<string, CourseFile> = { ...COURSES, ...Object.fromEntries(imported.map((entry) => [entry.id, entry.course])) };
   const find = (name?: string) => Object.entries(courses).find(([path]) => !name || path === name || path.endsWith(`/${name}.json`))?.[1];
   // A remembered choice may since have been removed (an imported course): then the first course.
@@ -689,7 +691,7 @@ async function main() {
   });
   else {
     lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
-      (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed));
+      (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed, offered));
     // Overview's manual frame: drag pans, the wheel zooms toward the cursor.
     const manual = () => (manualFrame ??= { scale: world.scale.x, x: world.position.x, y: world.position.y });
     let drag: { x: number; y: number } | undefined;

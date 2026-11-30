@@ -65,6 +65,20 @@ export const markRemoved = (id: string, removed: boolean) =>
   localStorage.setItem(REMOVED_KEY, JSON.stringify([...removedIds().filter((other) => other !== id), ...removed ? [id] : []]));
 
 /**
+ * The release courses the launcher offers to replace (`files`, by file name: their release version differs from the
+ * operator's file in `courses\`, #270), as file and course name, leaving out unreadable ones and those removed in
+ * race setup.
+ */
+export function offeredCourses(files: Record<string, string>): { file: string; name: string }[] {
+  const removed = removedIds();
+  return Object.entries(files).flatMap(([file, text]) => {
+    let course: unknown;
+    try { course = (JSON.parse(text) as { course?: unknown }).course; } catch { return []; }
+    return isCourseFile(course) && !removed.includes(importedId(course)) ? [{ file, name: course.name }] : [];
+  });
+}
+
+/**
  * On start (#161): imports each course file from `courses\` beside the exe (`files`, by name) that isn't imported as it
  * is, nor removed by the operator, into `imported`. Returns a line per file it imported or refused.
  */
