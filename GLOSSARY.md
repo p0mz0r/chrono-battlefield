@@ -292,7 +292,7 @@ The row of chips beside the hype meter showing the big event playing now and the
 _Avoid_: Queue bar, timeline
 
 **Volume indicator**:
-The slim upright gauge on the right edge, between the event queue and the interaction feed, showing the game volume as a % (or Muted) for a moment after the operator changes it or mutes, then fading. It is on stream; viewers see it too.
+The slim upright gauge on the right edge, between the event queue and the interaction feed, showing the game volume as a % (or Muted) for a moment after the operator changes it or mutes, then fading; in a trial race it shows the trial race speed the same way. It is on stream; viewers see it too.
 _Avoid_: Volume meter, volume bar, volume popup
 
 **Results**:
@@ -354,5 +354,5 @@ The step-by-step wizard, outside races, that takes the operator from first start
 _Avoid_: Install setup, settings, config, options
 
 **Trial race**:
-A race of bots alone, started from setup (or the course editor), for the operator to try the camera, keys and OBS capture. Chat can't reach it and it spends no reward or cheer: a redemption is refunded and a cheer waits for the next race. The Twitch extension draws nothing during it. The stream marks it as a trial.
+A race of bots alone, started from setup (or the course editor), for the operator to try the camera, keys and OBS capture. Chat can't reach it and it spends no reward or cheer: a redemption is refunded and a cheer waits for the next race. The Twitch extension draws nothing during it. The stream marks it as a trial. The operator can run it at 100–300% speed; it comes out the same at any speed, and a live race always runs at 100%.
 _Avoid_: Test race, practice, simulation
