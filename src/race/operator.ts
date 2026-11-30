@@ -1,7 +1,7 @@
 import { readInstall } from '../install/read.js';
 import type { CourseFile } from './course.js';
 import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse } from './courseFile.js';
-import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, simulateRace, startNow, type Race } from './race.js';
+import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, simulateRace, startNow, TRIAL_SPEED, type Race } from './race.js';
 import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CameraMode } from './view.js';
 import type { RaceForms } from '../install/wizard.js';
@@ -56,7 +56,7 @@ function estimatedSeconds(file: CourseFile): number {
  * `courses` holds bundled and `imported` courses by id; the Courses screen adds and removes imported ones, and shows
  * `report` (what the courses folder import did). Returns the courses and race setup forms and the trial race, for setup's wizard to borrow.
  */
-export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, sound: VolumeControl, cutTo: (place: number) => void): RaceForms {
+export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, sound: VolumeControl, cutTo: (place: number) => void, speed: (step: number) => number): RaceForms {
   const choices = readChoices();
   const save = () => localStorage.setItem(KEY, JSON.stringify(choices));
   switchCamera(choices.camera);
@@ -68,7 +68,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     <section><h2>Timers</h2><div class="timers"><label>Join window <input name="join" type="number" min="1" step="1"> s</label><label>Finish timer <input name="finish" type="number" min="1" step="1"> s</label></div></section>
     <section><h2>Audience interactions <b class="count"></b></h2><fieldset name="verbs" class="tiles" aria-label="Audience interactions"></fieldset></section>
     <section><h2>Chaos <b class="count"></b></h2><fieldset name="chaos" class="tiles" aria-label="Chaos"></fieldset></section>
-    </div><footer><span class="keys"><kbd>Enter</kbd> again starts now <kbd>S</kbd> race setup <kbd>P</kbd> pause <kbd>E E</kbd> end <kbd>C</kbd> camera <kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> cut to place <kbd>M</kbd> mute <kbd>−</kbd> <kbd>+</kbd> volume <kbd>F2</kbd> setup</span>
+    </div><footer><span class="keys"><kbd>Enter</kbd> again starts now <kbd>S</kbd> race setup <kbd>P</kbd> pause <kbd>E E</kbd> end <kbd>C</kbd> camera <kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> cut to place <kbd>M</kbd> mute <kbd>−</kbd> <kbd>+</kbd> volume <kbd>,</kbd> <kbd>.</kbd> trial speed <kbd>F2</kbd> setup</span>
     <button type="button" name="import">Import courses…</button><button type="button" class="primary" name="start">Start race <kbd>Enter</kbd></button></footer></div></div>
     <div class="panel setup courses" hidden><div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>Courses</h1></header><div class="scroll race-form">
     <section><h2>Import</h2><label>Course files (.rhino-course.json) <input name="files" type="file" multiple accept=".json"></label><div class="messages report" role="status"></div></section>
@@ -212,6 +212,8 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   let endPromptUntil = 0;
   const prompt = document.createElement('div'); prompt.id = 'end-prompt'; document.body.append(prompt);
   const volumeKeys = volumeControls(sound); // ahead of the race keys, so M, − and + never reach act
+  // A trial race's speed shows on the volume indicator, after the comma or full stop.
+  const showSpeed = (now: number) => volumeKeys.show('⏩', `${Math.round(now * 100)}%`, (now - TRIAL_SPEED.min) / (TRIAL_SPEED.max - TRIAL_SPEED.min));
   const act = (action: string) => {
     const now = performance.now();
     if (action === 'setup' && ['idle', 'results', 'cancelled'].includes(race.phase)) { root.hidden = false; showCourses(false); prompt.textContent = ''; }
@@ -222,6 +224,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
       if (now < endPromptUntil) { endRace(race); endPromptUntil = 0; prompt.textContent = ''; }
       else { endPromptUntil = now + 3000; prompt.textContent = 'Press E again to end race'; setTimeout(() => { if (performance.now() >= endPromptUntil) prompt.textContent = ''; }, 3000); }
     } else if (action === 'camera') { choices.camera = choices.camera === 'overview' ? 'director' : 'overview'; switchCamera(choices.camera); save(); }
+    else if ((action === 'slower' || action === 'faster') && race.trial) showSpeed(speed(action === 'faster' ? TRIAL_SPEED.step : -TRIAL_SPEED.step));
   };
   addEventListener('keydown', (event) => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -230,7 +233,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     if (document.querySelector('#setup[open]')) return; // setup's buttons take Enter; no race starts behind it
     if (volumeKeys(event)) return;
     const key = event.key.toLowerCase();
-    const action = key === 's' ? 'setup' : event.key === 'Enter' ? 'start' : key === 'p' ? 'pause' : key === 'e' ? 'end' : key === 'c' ? 'camera' : '';
+    const action = key === 's' ? 'setup' : event.key === 'Enter' ? 'start' : key === 'p' ? 'pause' : key === 'e' ? 'end' : key === 'c' ? 'camera' : key === ',' ? 'slower' : key === '.' ? 'faster' : '';
     if (action) act(action);
     else if (/^[0-9]$/.test(event.key) && root.hidden) cutTo((Number(event.key) + 9) % 10); // 1 first … 9 ninth, 0 tenth
   });

@@ -13,7 +13,7 @@ import { desolatorFrame } from './assets/rhino.js';
 import { loadSounds } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
-import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, type Race, type Racer, type Turn } from './race/race.js';
+import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
@@ -377,12 +377,15 @@ async function main() {
   let manualFrame: { scale: number; x: number; y: number } | undefined;
   let lastPhase = race.phase;
 
-  // Fixed-step simulation, drawn interpolated.
+  // Fixed-step simulation, drawn interpolated. A trial race runs at the operator's speed; dev's `?fast` speeds a live one.
   const fast = import.meta.env.DEV ? Number(params.get('fast')) || 1 : 1;
-  let acc = 0;
+  let acc = 0, trialSpeed = TRIAL_SPEED.min;
+  /** Steps the trial race speed within 100–300%; returns it. */
+  const speed = (step: number) => (trialSpeed = Math.min(TRIAL_SPEED.max, Math.max(TRIAL_SPEED.min, trialSpeed + step)));
   app.ticker.add((t) => {
-    acc += (t.deltaMS / 1000) * fast;
-    for (let n = 0; acc >= 1 / TICK_HZ && n < 10 * fast; n++, acc -= 1 / TICK_HZ) {
+    const [ticks, rest] = ticksDue(acc, t.deltaMS / 1000, race.trial ? trialSpeed : fast);
+    acc = rest;
+    for (let n = 0; n < ticks; n++) {
       for (const [r, v] of views) v.prev = { x: r.tank!.x, y: r.tank!.y };
       tickRace(race);
     }
@@ -662,10 +665,10 @@ async function main() {
 
   const loadMs = Math.round(performance.now() - started);
   document.body.dataset.load = `${loadMs},${cached ? 'cached' : 'imported'}`;
-  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; }, sounds);
+  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; }, sounds, speed);
   else {
     lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
-      (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }));
+      (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed));
     // Overview's manual frame: drag pans, the wheel zooms toward the cursor.
     const manual = () => (manualFrame ??= { scale: world.scale.x, x: world.position.x, y: world.position.y });
     let drag: { x: number; y: number } | undefined;

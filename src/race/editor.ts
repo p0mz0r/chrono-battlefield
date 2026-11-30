@@ -5,7 +5,7 @@ import { spotLevel, type Cell } from '../movement/index.js';
 import { courseSlug, FACTORY_SIZE, factoryCentre, finishAreaOf, mapHash, type CourseFile, type LinePoint } from './course.js';
 import { exportCourse } from './courseFile.js';
 import { closestSegment, createHistory, inspectCourse, type CourseDraft } from './editorModel.js';
-import { simulateRace, WAR_FACTORY, type Race } from './race.js';
+import { simulateRace, TRIAL_SPEED, WAR_FACTORY, type Race } from './race.js';
 import '../panel.css';
 import './editor.css';
 
@@ -13,7 +13,7 @@ import './editor.css';
 // `origin` is the course's own file name (`courses/<origin>.json`), empty for a new course.
 export function mountEditor(app: Application, world: Container, grid: CellGrid, bytes: Uint8Array, original: CourseFile,
   toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[]) => void,
-  sound: VolumeControl): void {
+  sound: VolumeControl, speed: (step: number) => number): void {
   const fresh = !origin;
   const file: CourseDraft = structuredClone(original);
   file.forks ??= [];
@@ -48,7 +48,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     <section><h2>War factories <b class="factory-count"></b></h2><div class="factories list"></div></section>
     <section><h2>Validation</h2><div class="report" role="status" aria-live="polite"></div></section>
     <section><h2>Custom map</h2><div class="row"><input name="map-file" type="file" accept=".map,.yrm,.mpr" aria-label="Custom map file (.map, .yrm, .mpr)"><button name="use-map">Use custom map</button></div></section>
-    </div><footer><div class="row"><button name="undo" disabled aria-keyshortcuts="Control+Z">Undo</button><button name="redo" disabled aria-keyshortcuts="Control+Y">Redo</button><button class="primary" name="save">Save course</button><button name="save-as">Save as…</button><button name="export">Download course file</button><button name="simulate">Simulate race (10 bots)</button></div><span class="save-reason"></span><span class="saved" role="status"></span></footer></div>`;
+    </div><footer><div class="row"><button name="undo" disabled aria-keyshortcuts="Control+Z">Undo</button><button name="redo" disabled aria-keyshortcuts="Control+Y">Redo</button><button class="primary" name="save">Save course</button><button name="save-as">Save as…</button><button name="export">Download course file</button><button name="simulate">Simulate race (10 bots)</button><label>Speed <input name="speed" type="range" min="${TRIAL_SPEED.min * 100}" max="${TRIAL_SPEED.max * 100}" step="${TRIAL_SPEED.step * 100}" value="100"> <output>100%</output></label></div><span class="save-reason"></span><span class="saved" role="status"></span></footer></div>`;
   document.body.append(panel);
   const $ = <T extends Element = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
   const input = (name: string) => $<HTMLInputElement>(`[name="${name}"]`);
@@ -330,6 +330,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   input('save').onclick = () => save();
   // Races the draft as it stands, unsaved; the HUD shows standings and results.
   input('simulate').onclick = () => { const { course } = inspectCourse(file, bytes, grid); if (course) simulateRace(race, course); };
+  input('speed').oninput = () => { $('footer output').textContent = `${Math.round(speed(Number(input('speed').value) / 100 - speed(0)) * 100)}%`; };
   // One file to hand an operator (ADR 0007); its custom map travels inside.
   input('export').onclick = () => {
     if (file.source === 'shipped' && (!file.author.trim() || !file.link.trim())) { $('.saved').textContent = 'A custom map travels with its author and source link: fill both in to download the course file.'; return; }

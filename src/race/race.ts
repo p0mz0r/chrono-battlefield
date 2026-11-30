@@ -952,6 +952,19 @@ export function simulateRace(race: Race, course: Course, bots = 10): void {
   closeJoinWindow(race);
 }
 
+/** Trial race speed: 100–300% (#241). A live race always runs at 1. */
+export const TRIAL_SPEED = { min: 1, max: 3, step: 0.25 };
+
+/**
+ * The fixed-step loop's ticks for a frame of `seconds` at `speed`, and the time still owed. At most 10 × speed run
+ * in one frame; the rest carries over, so a faster race only runs ticks sooner and never skips one.
+ */
+export function ticksDue(acc: number, seconds: number, speed: number): [ticks: number, acc: number] {
+  acc += seconds * speed;
+  const ticks = Math.min(Math.floor(acc * TICK_HZ + 1e-9), Math.ceil(10 * speed));
+  return [ticks, acc - ticks / TICK_HZ];
+}
+
 /** Seconds left on the start countdown (3, 2, 1), the join window or the finish timer. */
 export const secondsLeft = (race: Race) => Math.ceil(race.timer / TICK_HZ);
 

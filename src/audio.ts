@@ -93,25 +93,30 @@ export function volumeKey(event: VolumeEvent): 'mute' | number | undefined {
   return key === 'm' ? 'mute' : key === '-' ? -0.1 : key === '+' || key === '=' ? 0.1 : undefined;
 }
 
-/** Adds the volume indicator (right edge, 1.5 s after a change) and returns a key handler: true when the key set the volume. */
-export function volumeControls(sound: VolumeControl): (event: VolumeEvent) => boolean {
+/**
+ * Adds the volume indicator (right edge, 1.5 s after a change) and returns a key handler: true when the key set the volume.
+ * Its `show` flashes something else on the indicator (a trial race's speed).
+ */
+export function volumeControls(sound: VolumeControl): ((event: VolumeEvent) => boolean) & { show(symbol: string, text: string, fill: number): void } {
   const indicator = document.createElement('div'); indicator.id = 'volume';
   const icon = document.createElement('span'), gauge = document.createElement('div'), label = document.createElement('span');
   gauge.append(document.createElement('div')); indicator.append(icon, gauge, label); document.body.append(indicator);
   let hide: ReturnType<typeof setTimeout> | undefined;
-  return (event) => {
-    const action = volumeKey(event);
-    if (action === undefined) return false;
-    const { gain, muted } = action === 'mute' ? sound.mute() : sound.volume(action);
-    const percent = muted ? 0 : Math.round(gain * 100);
-    indicator.style.setProperty('--volume', `${percent}%`);
-    icon.textContent = muted ? '🔇' : '🔊';
-    label.textContent = muted ? 'Muted' : `${percent}%`;
+  const show = (symbol: string, text: string, fill: number) => {
+    indicator.style.setProperty('--volume', `${Math.round(fill * 100)}%`);
+    icon.textContent = symbol;
+    label.textContent = text;
     indicator.classList.add('on');
     clearTimeout(hide);
     hide = setTimeout(() => indicator.classList.remove('on'), 1500);
-    return true;
   };
+  return Object.assign((event: VolumeEvent) => {
+    const action = volumeKey(event);
+    if (action === undefined) return false;
+    const { gain, muted } = action === 'mute' ? sound.mute() : sound.volume(action);
+    show(muted ? '🔇' : '🔊', muted ? 'Muted' : `${Math.round(gain * 100)}%`, muted ? 0 : gain);
+    return true;
+  }, { show });
 }
 
 /** Plays the stock cues. Decoded sounds are cached with the course import, so a hit reads no audio from the install. */
