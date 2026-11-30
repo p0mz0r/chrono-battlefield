@@ -204,7 +204,7 @@ describe('audience interactions', () => {
     expect(kara.stunUntil).toBeGreaterThan(race.frame);
   });
 
-  it('ignores a typed !tesla, with or without a name, but strikes from the extension under the viewer cooldown', () => {
+  it('ignores a typed !tesla, with or without a name, but strikes from the extension under the global cooldown', () => {
     const race = racing();
     race.sounds.length = 0;
     const feed = [...race.feed];
@@ -214,10 +214,27 @@ describe('audience interactions', () => {
     const press = () => chat(race, { viewerId: 'v', name: 'Vera', text: '!tesla', via: 'extension' });
     expect(press().reason).toMatch(/^tesla /);
     expect(race.teslas).toHaveLength(1);
-    expect(press().reason).toBe('cooldown 45 s');
+    expect(press().reason).toBe('cooldown 30 s');
     race.enabled.delete('tesla');
-    ticks(race, 45 * TICK_HZ);
+    ticks(race, 30 * TICK_HZ);
     expect(press()).toEqual({ ok: false, reason: 'ignored' });
+  });
+
+  it('holds the Tesla strike to one 30 s global cooldown, for every viewer, redemptions and extension presses alike', () => {
+    const race = racing();
+    for (const r of race.racers) if (r.bot) r.botNext = Infinity;
+    const press = (viewerId: string) => chat(race, { viewerId, name: viewerId, text: '!tesla', via: 'extension' });
+    const redeem = (viewerId: string, reference: string) => paid(race, { viewerId, name: viewerId, event: 'tesla', via: 'redemption', reference });
+    expect(redeem('w', 'r1').reason).toMatch(/^tesla /);
+    ticks(race, 12 * TICK_HZ);
+    expect(press('x')).toEqual({ ok: false, reason: 'cooldown 18 s' });
+    expect(redeem('v', 'r2')).toEqual({ ok: false, reason: 'cooldown 18 s' });
+    expect(race.settlements).toEqual([{ reference: 'r1', outcome: 'fulfilled' }, { reference: 'r2', outcome: 'refunded' }]);
+    expect(paid(race, { viewerId: 'w', name: 'w', event: 'magnetron', via: 'redemption', reference: 'm1' })).toEqual({ ok: true, reason: 'queued' });
+    ticks(race, 18 * TICK_HZ);
+    expect(press('x').reason).toMatch(/^tesla /);
+    expect(say(race, 'x', '!boost').ok).toBe(true); // the press starts no viewer cooldown
+    expect(redeem('v', 'r3')).toEqual({ ok: false, reason: 'cooldown 30 s' });
   });
 
   it('strikes a random tank still racing on a Tesla redemption, fulfilled when it goes off', () => {
@@ -1598,6 +1615,7 @@ describe('Magnetron', () => {
 
     const ended = calm();
     redeem(ended);
+    ended.globalCooldowns.magnetron = 0;
     redeem(ended, 'w', 'Wes');
     tickRace(ended);
     endRace(ended);
@@ -1646,22 +1664,34 @@ describe('Magnetron', () => {
     expect(race.settlements.map((s) => s.reference + ' ' + s.outcome)).toEqual(['v refunded', 'w refunded', 'x refunded']);
   });
 
-  it('is free from the Twitch extension: held to the viewer cooldown, one waiting per viewer, and never from typed chat', () => {
+  it('is free from the Twitch extension: held to the global cooldown, one waiting per viewer, and never from typed chat', () => {
     const race = calm();
     const press = (viewerId: string, via?: 'extension') => chat(race, { viewerId, name: viewerId, text: '!magnetron', ...via ? { via } : {} });
     expect(press('a')).toEqual({ ok: false, reason: 'ignored' });
     expect(press('a', 'extension')).toEqual({ ok: true, reason: 'queued' });
     expect(eventChips(race).map((c) => c.label)).toEqual(['MAGNETRON · a']);
-    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'cooldown 60 s' });
-    expect(say(race, 'a', '!boost').reason).toBe('cooldown 60 s');
-    race.cooldowns.delete('a');
+    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'cooldown 30 s' });
+    race.globalCooldowns.magnetron = 0;
     expect(press('a', 'extension')).toEqual({ ok: false, reason: 'Magnetron already waiting' });
     ticks(race, 2 * TICK_HZ + 1); // it lands
-    race.cooldowns.delete('a');
+    race.globalCooldowns.magnetron = 0;
     expect(press('a', 'extension').ok).toBe(true);
     expect(race.settlements).toEqual([]); // nothing to settle
     race.chaos.delete('magnetron');
     expect(press('b', 'extension')).toEqual({ ok: false, reason: 'ignored' });
+  });
+
+  it('holds the Magnetron to its own 30 s global cooldown, for every viewer, redemptions and extension presses alike', () => {
+    const race = calm();
+    const press = (viewerId: string) => chat(race, { viewerId, name: viewerId, text: '!magnetron', via: 'extension' });
+    expect(say(race, 'a', '!boost').ok).toBe(true);
+    expect(press('a')).toEqual({ ok: true, reason: 'queued' }); // not held to the viewer's own cooldown
+    expect(redeem(race, 'b')).toEqual({ ok: false, reason: 'cooldown 30 s' });
+    expect(race.settlements).toEqual([{ reference: 'b', outcome: 'refunded' }]);
+    expect(teslaOn(race, race.racers[0]!).ok).toBe(true); // a Magnetron doesn't hold back a Tesla
+    ticks(race, 30 * TICK_HZ);
+    expect(redeem(race, 'c')).toEqual({ ok: true, reason: 'queued' });
+    expect(press('d')).toEqual({ ok: false, reason: 'cooldown 30 s' });
   });
 
   it('shows on the command board in the join window and ends the command list while racing, while switched on', () => {
