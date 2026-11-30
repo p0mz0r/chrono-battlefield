@@ -131,6 +131,12 @@ describe('the cooldown ring', () => {
     expect(rail(on, '42', undefined, 14_000, reply('boost', true, 'boost Seth'))).toMatchObject({ magnetron: false });
   });
 
+  it('keeps the free Tesla tile, though chat can only redeem it now, held to its 45 s viewer cooldown while switched on', () => {
+    expect(rail(heard({ racers: [me] }, 3000), '42', undefined, 3000, reply('tesla', true, 'tesla Seth')))
+      .toMatchObject({ randomTank: [], cooldown: { used: 'tesla', left: 44_000, total: 45_000 } });
+    expect(rail(heard({ racers: [me], interactions: ['boost', 'missile'] }), '42', undefined, 1000)).toMatchObject({ randomTank: ['boost', 'missile'] });
+  });
+
   it('starts the ring from a bounce off a cooldown started in chat, with nothing to name as used', () => {
     expect(rail(heard({ racers: [me] }, 3000), '42', undefined, 3000, reply('tesla', false, 'cooldown 12 s')))
       .toMatchObject({ ownTank: [], randomTank: [], cooldown: { used: undefined, left: 11_000, total: 12_000 } });

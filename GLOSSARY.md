@@ -121,7 +121,7 @@ An audience interaction a racer fires forward or backward from their own tank in
 _Avoid_: Green shell, missile
 
 **Tesla strike**:
-An audience interaction in which a Tesla tank chronoshifts in beside a tank, stuns every tank near it after a short visible charge, and chronoshifts out.
+An audience interaction in which a Tesla tank chronoshifts in beside a random tank still racing, stuns every tank near it after a short visible charge, and chronoshifts out. Set off by a redemption of the game's Tesla reward, or for free from the Twitch extension's button (held to the viewer cooldown); never a chat command. Unlike a paid event it never waits in the event queue.
 _Avoid_: Area strike, nuke, artillery
 
 **Knockback**:
@@ -145,7 +145,7 @@ A short, visible spell in which a tank stuck behind other tanks for too long dri
 _Avoid_: Noclip, unstuck
 
 **Audience interaction**:
-Any chat-triggered effect on the race, such as a homing missile, a Tesla strike, or a boost. Harmful ones delay or move a tank; boost and shield help one.
+Any effect a viewer sets off on the race with a chat command, a redemption or the Twitch extension, such as a homing missile, a Tesla strike, or a boost. Harmful ones delay or move a tank; boost and shield help one.
 _Avoid_: Superweapon, command, power
 
 **Personal interaction**:
@@ -157,7 +157,7 @@ A paid event or chat-wide event: a spectacle that hits the leading tank, a rando
 _Avoid_: Superweapon, ultimate
 
 **Paid event**:
-A big event one viewer sets off with a cheer or, for the Magnetron, a redemption; never with a chat command. A cheer in chat sets off the paid event whose fixed price it matches exactly: 10 bits Desolator, 20 Kirov airship, 50 Chronosphere; any other amount sets off nothing. One from the Twitch extension sets off the paid event bought. The Magnetron takes channel points, and is free from the Twitch extension's button.
+A big event one viewer sets off with a cheer or, for the Magnetron, a redemption; never with a chat command. A cheer in chat sets off the paid event whose fixed price it matches exactly: 10 bits Desolator, 20 Kirov airship, 50 Chronosphere; any other amount sets off nothing. One from the Twitch extension sets off the paid event bought. The Magnetron takes channel points, and is free from the Twitch extension's button. The game's other reward, the Tesla strike, is an audience interaction, not a paid event.
 _Avoid_: Channel-point event, bits event
 
 **Chat-wide event**:
@@ -235,7 +235,7 @@ The operator's one login to their Twitch channel, made off stream in setup, whic
 _Avoid_: Token, auth, account link
 
 **Redemption**:
-A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown. The game's one reward is the Magnetron: Twitch direct creates it at the price the operator names when the game first asks; with Streamer.bot the operator makes it by hand. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
+A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown. The game's two rewards are the Magnetron and the Tesla strike: Twitch direct creates each at the price the operator names when the game first asks; with Streamer.bot the operator makes them by hand. A Tesla redemption is fulfilled when the strike goes off, and refunded with no tank to strike or when the race ends first. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
 _Avoid_: Reward, purchase, chat command
 
 **Settlement**:

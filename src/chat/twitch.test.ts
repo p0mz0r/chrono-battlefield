@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CellGrid } from '../movement/index.js';
 import { loadCourse, mapHash } from '../race/course.js';
 import { createRace, endRace, eventChips, openJoinWindow, REWARDS as GAME_REWARDS, type Race } from '../race/race.js';
@@ -141,11 +141,11 @@ const WAITING = `GET ${HELIX}/channel_points/custom_rewards/redemptions`, DELETE
 const UPDATE = `PATCH ${HELIX}/channel_points/custom_rewards`;
 const LOGGED_IN = { access: 'acc-1', refresh: 'ref-1', userId: '42', login: 'p0mz0r' };
 
-/** Twitch with the streamer logged in and the game's rewards (the Magnetron and a stand-in) made before. */
+/** Twitch with the streamer logged in and the game's rewards (the Magnetron and the Tesla) made before. */
 function liveTwitch() {
   let made = 0;
   return twitch.on(VALIDATE, () => ({ body: { user_id: '42', login: 'p0mz0r', expires_in: 9000 } }))
-    .on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Magnetron' }, { id: 'rew-2', title: 'Test Desolator' }] } }))
+    .on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Magnetron' }, { id: 'rew-2', title: 'Tesla' }] } }))
     .on(CREATE, ({ body }) => ({ body: { data: [{ id: `rew-${++made}`, title: JSON.parse(body).title }] } }))
     .on(SUBSCRIBE, () => ({ status: 202, body: { data: [{}] } }))
     .on(SETTLE, () => ({ body: { data: [{}] } }))
@@ -153,9 +153,6 @@ function liveTwitch() {
 }
 
 describe('Twitch direct chat source', () => {
-  // A second reward beside the Magnetron, so switching one off in race setup can be told apart.
-  beforeAll(() => { GAME_REWARDS.desolator = { title: 'Test Desolator', prompt: 'A stand-in.', cost: 100 }; });
-  afterAll(() => { delete GAME_REWARDS.desolator; });
   let race: Race, source: ReturnType<typeof connectTwitch>;
   const connect = async () => {
     source = connectTwitch(race, { fetch: twitch.fetch, Socket: FakeSocket });
@@ -174,21 +171,21 @@ describe('Twitch direct chat source', () => {
 
   it("finds the rewards it made before by title, and creates a missing one only at the operator's price", async () => {
     expect(source.missingRewards!()).toEqual([]);
-    expect(JSON.parse(storage.get('rhino-twitch-rewards')!)).toEqual({ magnetron: 'rew-1', desolator: 'rew-2' });
+    expect(JSON.parse(storage.get('rhino-twitch-rewards')!)).toEqual({ magnetron: 'rew-1', tesla: 'rew-2' });
     // Deleted on Twitch: the game forgets it and says it is missing, but never creates it by itself.
     twitch.on(REWARDS, () => ({ body: { data: [] } }));
     source.close();
     source = connectTwitch(race, { fetch: twitch.fetch, Socket: FakeSocket });
     expect(source.missingRewards!(), 'unknown until listed').toBeUndefined();
     await vi.advanceTimersByTimeAsync(0);
-    expect(source.missingRewards!()).toEqual(['magnetron', 'desolator']);
+    expect(source.missingRewards!()).toEqual(['magnetron', 'tesla']);
     expect(twitch.sent(CREATE)).toEqual([]);
     await source.makeReward!('magnetron', 2500);
     // Made hidden: between races viewers never see it.
     expect(twitch.sent(CREATE).map((c) => [c.url.searchParams.get('broadcaster_id'), JSON.parse(c.body)])).toEqual([
       ['42', { title: 'Magnetron', prompt: GAME_REWARDS.magnetron!.prompt, cost: 2500, is_enabled: false }],
     ]);
-    expect(source.missingRewards!()).toEqual(['desolator']);
+    expect(source.missingRewards!()).toEqual(['tesla']);
     expect(twitch.calls.every((c) => !c.url.href.startsWith(HELIX) || (c.headers['Client-Id'] === '5cm8euhmabzd9g4mnkwidz07sftngy' && c.headers.Authorization === 'Bearer acc-1'))).toBe(true);
     // Twitch refuses one titled like a reward the game didn't make: the popup says why.
     twitch.on(CREATE, () => ({ status: 400 }));
@@ -199,7 +196,7 @@ describe('Twitch direct chat source', () => {
     const waiting = new Map([['old-1', Array.from({ length: 60 }, (_, i) => `red-${i}`)], ['old-2', []]]);
     // The streamer's own Desolator and Hydrate! aren't the game's: Twitch lists only the game's with only_manageable_rewards.
     twitch.on(REWARDS, ({ url }) => ({ body: { data: url.searchParams.get('only_manageable_rewards') === 'true'
-      ? [{ id: 'old-1', title: 'Kirov' }, { id: 'old-2', title: 'Chronosphere' }, { id: 'rew-1', title: 'Magnetron' }, { id: 'rew-2', title: 'Test Desolator' }]
+      ? [{ id: 'old-1', title: 'Kirov' }, { id: 'old-2', title: 'Chronosphere' }, { id: 'rew-1', title: 'Magnetron' }, { id: 'rew-2', title: 'Tesla' }]
       : [{ id: 'theirs', title: 'Desolator' }, { id: 'hydrate', title: 'Hydrate!' }] } }))
       .on(WAITING, ({ url }) => ({ body: { data: waiting.get(url.searchParams.get('reward_id')!)!.slice(0, Number(url.searchParams.get('first'))).map((id) => ({ id })) } }))
       .on(SETTLE, ({ url }) => {
@@ -398,7 +395,7 @@ describe('Twitch direct chat source', () => {
     const shown = (from: number) => twitch.sent(UPDATE).slice(from).map((c) => [c.url.searchParams.get('broadcaster_id'), c.url.searchParams.get('id'), JSON.parse(c.body).is_enabled]);
     // Hidden on start, before the redemptions subscription.
     expect(shown(0)).toEqual([['42', 'rew-1', false], ['42', 'rew-2', false]]);
-    race.chaos.delete('desolator');
+    race.enabled.delete('tesla');
     let from = twitch.sent(UPDATE).length;
     await startRace();
     expect(shown(from)).toEqual([['42', 'rew-1', true]]);

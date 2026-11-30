@@ -9,6 +9,7 @@ import mark from '../../docs/brand/final/mark.png';
 import '../panel.css';
 
 const KEY = 'rhino-race-setup';
+/** Race setup's audience interactions; the Tesla strike's switch also shows or hides its reward (#249). */
 const VERBS = ['boost', 'shield', 'v3', 'missile', 'tesla', 'bridge'] as const;
 export interface OperatorChoices {
   course: string;

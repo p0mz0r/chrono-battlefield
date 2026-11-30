@@ -1,4 +1,4 @@
-import { chat, cheerEvent, paid, RETIRED_REWARDS, REWARDS, type PaidEvent, type Race } from '../race/race.js';
+import { chat, cheerEvent, paid, RETIRED_REWARDS, rewardOn, REWARDS, type Race, type Reward } from '../race/race.js';
 import { heldRedemptions, RETRY, type ChatSource } from './streamerBot.js';
 import { HelixError, REWARDS_KEY, TWITCH_CLIENT_ID, twitchSession, type Fetch } from './twitchLogin.js';
 
@@ -16,10 +16,10 @@ interface Socket {
 }
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 500;
-const storedRewards = (): Partial<Record<PaidEvent, string>> => { try { return JSON.parse(localStorage.getItem(REWARDS_KEY) ?? '{}') ?? {}; } catch { return {}; } };
+const storedRewards = (): Partial<Record<Reward, string>> => { try { return JSON.parse(localStorage.getItem(REWARDS_KEY) ?? '{}') ?? {}; } catch { return {}; } };
 
 /** Titles of the game's rewards it has no ID for: not made yet, or Twitch refused (a reward of that title it didn't make). */
-export const missingRewards = () => (Object.keys(REWARDS) as PaidEvent[]).filter((event) => !storedRewards()[event]).map((event) => REWARDS[event]!.title);
+export const missingRewards = () => (Object.keys(REWARDS) as Reward[]).filter((event) => !storedRewards()[event]).map((event) => REWARDS[event]!.title);
 
 /**
  * Twitch direct (ADR 0008): chat, redemptions of the game's own rewards and cheers over EventSub, for the logged-in
@@ -61,13 +61,13 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
       await api('DELETE', 'channel_points/custom_rewards', { broadcaster_id, id: reward_id });
     }
     // A stored ID whose reward is gone (deleted on Twitch) is forgotten, so the game asks to make it again.
-    for (const event of Object.keys(REWARDS) as PaidEvent[]) rewards[event] = mine.find((reward) => reward.id === rewards[event] || reward.title === REWARDS[event]!.title)?.id;
+    for (const event of Object.keys(REWARDS) as Reward[]) rewards[event] = mine.find((reward) => reward.id === rewards[event] || reward.title === REWARDS[event]!.title)?.id;
     localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
     listed = true;
   };
 
   /** Whether Twitch shows each reward, as far as the game knows; missing when unknown or a change failed. */
-  const shown: Partial<Record<PaidEvent, boolean>> = {};
+  const shown: Partial<Record<Reward, boolean>> = {};
   /** The phase the rewards were last checked for, trial or not. */
   let checkedFor: string | undefined;
   const phaseKey = () => race.phase + race.trial;
@@ -79,8 +79,8 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
    * already waiting; the race-end refund settles those.
    */
   const showRewards = (keepalive = false) => {
-    const on = (event: PaidEvent) => !keepalive && race.phase === 'racing' && !race.trial && race.chaos.has(event);
-    return Promise.all((Object.keys(rewards) as PaidEvent[]).filter((event) => rewards[event] && shown[event] !== on(event)).map((event) => {
+    const on = (event: Reward) => !keepalive && race.phase === 'racing' && !race.trial && rewardOn(race, event);
+    return Promise.all((Object.keys(rewards) as Reward[]).filter((event) => rewards[event] && shown[event] !== on(event)).map((event) => {
       const enabled = shown[event] = on(event);
       return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, { is_enabled: enabled }, { keepalive }).then(() => true, () => { delete shown[event]; return false; });
     })).then((done) => {
@@ -121,7 +121,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
     }
     if (type === 'channel.channel_points_custom_reward_redemption.add' && text(e.id) && text(e.user_id) && text(e.user_name)) {
       // By ID, not title: only the game's own rewards can be refunded.
-      const event = (Object.keys(rewards) as PaidEvent[]).find((key) => rewards[key] === e.reward?.id);
+      const event = (Object.keys(rewards) as Reward[]).find((key) => rewards[key] === e.reward?.id);
       if (!event) return;
       pending.set(e.id, e.reward.id);
       save();
@@ -187,7 +187,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
   connect();
   return {
     online: () => up && !opened ? undefined : up, close: () => { hide(); stop(); }, // logged out, the token can't hide them
-    missingRewards: () => listed ? (Object.keys(REWARDS) as PaidEvent[]).filter((event) => !rewards[event]) : undefined,
+    missingRewards: () => listed ? (Object.keys(REWARDS) as Reward[]).filter((event) => !rewards[event]) : undefined,
     async makeReward(event, cost) {
       const { title, prompt } = REWARDS[event]!;
       // Made hidden, between races: the phase check shows it while a real race runs (#227).

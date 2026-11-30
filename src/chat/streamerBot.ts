@@ -1,4 +1,4 @@
-import { chat, cheerEvent, paid, RETIRED_REWARDS, REWARDS, type PaidEvent, type Race } from '../race/race.js';
+import { chat, cheerEvent, paid, RETIRED_REWARDS, REWARDS, type Race, type Reward } from '../race/race.js';
 
 /** A chat source (#101): platform messages in as the race's chat and paid calls, its settlements out, online or not. */
 export interface ChatSource {
@@ -6,9 +6,9 @@ export interface ChatSource {
   online(): boolean | undefined;
   close(): void;
   /** The game's channel-point rewards the channel lacks, once the source can tell (#226); undefined until then. */
-  missingRewards?(): PaidEvent[] | undefined;
+  missingRewards?(): Reward[] | undefined;
   /** Makes `event`'s reward: Twitch direct creates it at `cost` channel points; with Streamer.bot the operator made it by hand. */
-  makeReward?(event: PaidEvent, cost: number): Promise<void>;
+  makeReward?(event: Reward, cost: number): Promise<void>;
 }
 
 /** Streamer.bot's WebSocket server, at its defaults. */
@@ -58,8 +58,8 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
   /** Unsettled redemptions: ID to its reward, which `DoAction` hands back to Streamer.bot. */
   const { held: rewards, save } = heldRedemptions<{ id: string; title: string }>(race, PENDING_KEY);
   const open = () => socket?.readyState === 1;
-  const made = (): PaidEvent[] => { try { return JSON.parse(localStorage.getItem(MADE_KEY) ?? '[]') ?? []; } catch { return []; } };
-  const markMade = (event: PaidEvent) => { if (!made().includes(event)) localStorage.setItem(MADE_KEY, JSON.stringify([...made(), event])); };
+  const made = (): Reward[] => { try { return JSON.parse(localStorage.getItem(MADE_KEY) ?? '[]') ?? []; } catch { return []; } };
+  const markMade = (event: Reward) => { if (!made().includes(event)) localStorage.setItem(MADE_KEY, JSON.stringify([...made(), event])); };
   const viewer = (platform: string, user: User | null | undefined) => {
     const id = typeof user?.id === 'number' ? String(user.id) : user?.id;
     return text(id) && text(user!.name) ? { viewerId: `${platform.toLowerCase()}:${id}`, name: user!.name } : undefined;
@@ -86,7 +86,7 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
       const reward = data.reward as { id?: unknown; title?: unknown } | null, id = data.redemptionId ?? data.id;
       if (!text(reward?.title) || !text(id) || !text(reward?.id)) return;
       // By title, lower case: the operator types the titles by hand, so case and outer spaces don't matter (#102).
-      const title = reward.title.trim().toLowerCase(), event = (Object.keys(REWARDS) as PaidEvent[]).find((key) => REWARDS[key]!.title.toLowerCase() === title);
+      const title = reward.title.trim().toLowerCase(), event = (Object.keys(REWARDS) as Reward[]).find((key) => REWARDS[key]!.title.toLowerCase() === title);
       // Streamer.bot made the retired rewards (#184), so only the streamer can delete them; until then they're refunded.
       const retired = RETIRED_REWARDS.some((old) => old.toLowerCase() === title);
       if (!event && !retired) return;
@@ -130,7 +130,7 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
     online: () => up && !opened ? undefined : up,
     close() { closed = true; clearTimeout(retry); clearInterval(drain); socket?.close(); },
     // Streamer.bot can't list the channel's rewards: one is missing until the operator says they made it or it is redeemed.
-    missingRewards: () => opened ? (Object.keys(REWARDS) as PaidEvent[]).filter((event) => !made().includes(event)) : undefined,
+    missingRewards: () => opened ? (Object.keys(REWARDS) as Reward[]).filter((event) => !made().includes(event)) : undefined,
     makeReward: async (event) => markMade(event),
   };
 }

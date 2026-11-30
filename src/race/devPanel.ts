@@ -1,12 +1,12 @@
 import { TICK_HZ } from '../movement/index.js';
-import { CHEER_PRICES, chat, cheerEvent, openJoinWindow, paid, type CheerEvent, type Race } from './race.js';
+import { CHEER_PRICES, chat, cheerEvent, openJoinWindow, paid, REWARDS, type CheerEvent, type Race } from './race.js';
 
 // Dev only (`npm run dev`): the test-chat panel (#8).
 // main.ts imports it behind `import.meta.env.DEV`, so production builds leave it out.
 
 const FAKE_NAMES = ['Tanya', 'Boris', 'Yuri', 'Kane', 'Volkov', 'Zofia', 'Carville', 'Romanov', 'Einstein', 'Dasha', 'Sputnik', 'Lt_Eva', 'bot2', 'tanya'];
 /** Chaos lines: valid commands plus noise that must stay silent. */
-const CHAOS = ['!rhino', '!RHINO', ' !rhino ', '!rhinoo', '!rhino please', 'rhino', 'gg', 'lol', '!boost', '!missile Bot1', '!tesla', '!shield', '!v3 back', '!bridge B1'];
+const CHAOS = ['!rhino', '!RHINO', ' !rhino ', '!rhinoo', '!rhino please', 'rhino', 'gg', 'lol', '!boost', '!missile Bot1', '!shield', '!v3 back', '!bridge B1'];
 
 /** mulberry32 for the panel's own seeded stream (never the race's). */
 function rng(seed: number) {
@@ -83,15 +83,15 @@ export function mountDevPanel(race: Race, params: URLSearchParams, drainSettleme
   };
 
   // URL shortcuts for headless runs: `?autoopen=1&fake=N&chaos=R` opens the window, adds N fake viewers, starts chaos;
-  // `&cheer=kirov@6` cheers for that paid event 6 s after GO; `&cheer=magnetron@6` redeems the Magnetron reward instead.
+  // `&cheer=kirov@6` cheers for that paid event 6 s after GO; `&cheer=magnetron@6` (or `tesla`) redeems that reward instead.
   const [event, after] = (params.get('cheer') ?? '').split('@');
   if (event) {
     const due = setInterval(() => {
       if (race.phase !== 'racing' || race.frame < Number(after ?? 0) * TICK_HZ) return;
       clearInterval(due);
-      if (event !== 'magnetron') return cheer(event as CheerEvent);
+      if (event !== 'magnetron' && event !== 'tesla') return cheer(event as CheerEvent);
       const name = $('name').value;
-      logLine(`${name} redeems Magnetron → ${paid(race, { viewerId: `test:${name}`, name, event, via: 'redemption', reference: 'dev-magnetron' }).reason}`);
+      logLine(`${name} redeems ${REWARDS[event]!.title} → ${paid(race, { viewerId: `test:${name}`, name, event, via: 'redemption', reference: `dev-${event}` }).reason}`);
     }, 100);
   }
   if (params.get('autoopen')) {

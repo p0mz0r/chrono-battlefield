@@ -43,9 +43,9 @@ afterEach(() => { source.close(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const redeem = (title: string, redemptionId = 'red-1') => last().event('Twitch', 'RewardRedemption', { redemptionId, reward: { id: 'rew-1', title }, user: { id: '7', login: 'vera', name: 'Vera' } });
 
 describe('Streamer.bot chat source', () => {
-  // Two stand-in rewards beside the Magnetron, for paid events that are cheers only (#184).
-  beforeAll(() => { Object.assign(REWARDS, { kirov: { title: 'Test Kirov', prompt: 'A test reward.' }, desolator: { title: 'Test Desolator', prompt: 'Another.' } }); });
-  afterAll(() => { delete REWARDS.kirov; delete REWARDS.desolator; });
+  // A stand-in reward beside the Magnetron and the Tesla, for a paid event that is cheers only (#184).
+  beforeAll(() => { Object.assign(REWARDS, { kirov: { title: 'Test Kirov', prompt: 'A test reward.' } }); });
+  afterAll(() => { delete (REWARDS as Record<string, unknown>).kirov; });
 
   it('is neither online nor offline while the first connection is still opening', () => {
     source.close();
@@ -64,14 +64,14 @@ describe('Streamer.bot chat source', () => {
     source = connectStreamerBot(race, { Socket: FakeSocket });
     expect(source.missingRewards!(), 'unknown until connected').toBeUndefined();
     last().open();
-    expect(source.missingRewards!()).toEqual(['magnetron', 'kirov', 'desolator']);
-    void source.makeReward!('kirov', 100);
+    expect(source.missingRewards!()).toEqual(['magnetron', 'tesla', 'kirov']);
+    void source.makeReward!('tesla', 100);
     redeem('magnetron ');
-    expect(source.missingRewards!()).toEqual(['desolator']);
+    expect(source.missingRewards!()).toEqual(['kirov']);
     source.close();
     source = connectStreamerBot(race, { Socket: FakeSocket });
     last().open();
-    expect(source.missingRewards!(), 'remembered across a reload').toEqual(['desolator']);
+    expect(source.missingRewards!(), 'remembered across a reload').toEqual(['kirov']);
   });
 
   it('subscribes to chat on every platform and Twitch redemptions and cheers', () => {
@@ -118,7 +118,7 @@ describe('Streamer.bot chat source', () => {
 
   it('matches reward titles ignoring case and outer spaces, but not inner spacing', () => {
     redeem('  TEST kirov ', 'red-1');
-    redeem(' test desolator', 'red-2');
+    redeem(' tesla', 'red-2');
     redeem('Test  Kirov', 'red-3');
     vi.advanceTimersByTime(1000);
     expect(last().actions()).toMatchObject([{ redemptionId: 'red-1' }, { redemptionId: 'red-2' }]);
@@ -146,7 +146,7 @@ describe('Streamer.bot chat source', () => {
     expect(source.online()).toBe(true);
     last().drop();
     expect(source.online()).toBe(false);
-    redeem('Test Desolator');
+    redeem('Tesla');
     const waits: number[] = [];
     for (let attempt = 0; attempt < 4; attempt++) {
       const before = FakeSocket.all.length;
@@ -164,14 +164,14 @@ describe('Streamer.bot chat source', () => {
 
   it('refunds a redemption still unsettled when the page reloads, once the new page connects', () => {
     last().drop();
-    redeem('Test Desolator', 'red-1');
+    redeem('Tesla', 'red-1');
     // Reload: a new race and source, before the refund ever went out.
     source.close();
     race = newRace();
     source = connectStreamerBot(race, { Socket: FakeSocket });
     last().open();
     vi.advanceTimersByTime(1000);
-    expect(last().actions()).toEqual([{ redemptionId: 'red-1', rewardId: 'rew-1', reward: 'Test Desolator', outcome: 'refunded' }]);
+    expect(last().actions()).toEqual([{ redemptionId: 'red-1', rewardId: 'rew-1', reward: 'Tesla', outcome: 'refunded' }]);
     // Settled once: the next reload refunds nothing.
     source.close();
     source = connectStreamerBot(newRace(), { Socket: FakeSocket });

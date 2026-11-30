@@ -6,6 +6,8 @@ release page show these sections.
 
 ## Unreleased
 
+- **Tesla strike:** now a channel-point reward instead of the free `!tesla` command, which chat can no longer type. A redemption strikes a random tank still racing, and is refunded if the strike can't go off. Between races the game asks its price (250 offered): Twitch direct creates it at that price, with Streamer.bot you make it by hand. It shows as `Channel points: Tesla` on the command board and command list, and the Tesla switch in race setup turns it on or off. The Twitch extension's Tesla button still works.
+
 - **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
 - **!missile:** the missile now comes from behind its target along the track and stuns every tank in its way, on the way to its target and as it flies on past it; a shield spares only its own tank.
 - **Trial race speed:** during a trial race, the comma and full stop keys slow it down or speed it up between 100% and 300%; the volume indicator shows the speed. The race comes out the same at any speed, and a live race always runs at 100%.
