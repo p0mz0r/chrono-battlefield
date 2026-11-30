@@ -17,11 +17,14 @@ const COMMANDS = {
   shield: { hint: '', cooldown: 30, racers: true },
   missile: { hint: ' [name]', cooldown: 30, racers: false },
   v3: { hint: ' [back|fwd]', cooldown: 20, racers: true },
-  tesla: { hint: ' [name]', cooldown: 45, racers: false },
   bridge: { hint: ' B1', cooldown: 60, racers: false },
 } as const;
-type Interaction = Exclude<keyof typeof COMMANDS, 'rhino'>;
-const interactions = Object.keys(COMMANDS).filter((verb): verb is Interaction => verb !== 'rhino');
+/** The chat commands' interactions, and the Tesla strike: a channel-point reward or the extension's button, never typed (#249). */
+type Interaction = Exclude<keyof typeof COMMANDS, 'rhino'> | 'tesla';
+const verbs = Object.keys(COMMANDS).filter((verb): verb is Exclude<Interaction, 'tesla'> => verb !== 'rhino');
+const interactions: Interaction[] = [...verbs, 'tesla'];
+/** Seconds of viewer cooldown after the extension's Tesla button. */
+const TESLA_COOLDOWN = 45;
 const label = (verb: keyof typeof COMMANDS) => `!${verb}${COMMANDS[verb].hint}`;
 
 export type Phase = 'idle' | 'join' | 'countdown' | 'racing' | 'results' | 'cancelled';
@@ -60,9 +63,14 @@ export const PAID_TITLES: Record<PaidEvent, string> = { kirov: 'Kirov', desolato
  * The channel-point rewards and what each sets off: its title (ASCII, at most 45 characters, viewer-facing only), the
  * prompt viewers see (at most 200) and the cost the operator is offered when the game first asks (#226).
  */
-export const REWARDS: Partial<Record<PaidEvent, { title: string; prompt: string; cost: number }>> = {
+export const REWARDS: Partial<Record<Reward, { title: string; prompt: string; cost: number }>> = {
   magnetron: { title: 'Magnetron', prompt: 'A Yuri Magnetron lifts a random tank from the front half of the race with its magnetic beam and pulls it about 5 cells back through the air. Waits its turn with the other big events.', cost: 5000 },
+  tesla: { title: 'Tesla', prompt: 'A Soviet Tesla tank chronoshifts in beside a random tank still racing, charges for 2 seconds and stuns every tank within 3 cells.', cost: 250 },
 };
+/** What a channel-point reward sets off: the Magnetron, a big event, or a Tesla strike, an instant audience interaction. */
+export type Reward = 'magnetron' | 'tesla';
+/** Whether race setup leaves `reward`'s event on: the Magnetron under Chaos, the Tesla strike under Audience interactions. */
+export const rewardOn = (race: Race, reward: Reward) => reward === 'tesla' ? race.enabled.has('tesla') : race.chaos.has(reward);
 /** Titles of the rewards paid events had before they became cheers only (#184): their redemptions are refunded. */
 export const RETIRED_REWARDS = ['Kirov', 'Desolator', 'Chronosphere'];
 /** The bits a chat cheer must be exactly to set off each paid event (#175); distinct, so each amount means one event. */
@@ -144,7 +152,7 @@ const emptyHype = (): Hype => ({ points: 0, drainAt: 0, warned: false, armedUnti
 export interface PaidLine {
   viewerId: string;
   name: string;
-  event: BigEvent;
+  event: BigEvent | 'tesla';
   via: 'redemption' | 'cheer';
   /** A cheer bought in the Twitch extension: it plays even with its event switched off (#170). */
   extension?: boolean;
@@ -273,8 +281,11 @@ export interface Race {
   lastHitBy: string | undefined;
   lastHitFrame: number;
   v3s: { firer: Racer; x: number; y: number; dx: number; dy: number; travelled: number }[];
-  /** Tesla strikes charging: the Tesla tank stays beside `target` (x, y in cells) until it goes off. */
-  teslas: { by: string; target: Racer; named: boolean; x: number; y: number; arrives: number }[];
+  /**
+   * Tesla strikes charging: the Tesla tank stays beside `target` (x, y in cells) until it goes off. A redemption's
+   * `reference` is settled then, or refunded at race end; undefined for the extension's or once settled.
+   */
+  teslas: { by: string; target: Racer; reference: string | undefined; x: number; y: number; arrives: number }[];
   bridgeGrid: BridgeGrid | undefined;
   /** The event queue, playing turn first. */
   queue: Turn[];
@@ -329,14 +340,14 @@ export function commandList(race: Race): string[] {
   if (race.paused || race.trial) return [];
   if (race.phase === 'join') return [label('rhino')];
   if (race.phase !== 'racing') return [];
-  return [...interactions.filter((verb) => race.enabled.has(verb))
+  return [...verbs.filter((verb) => race.enabled.has(verb))
     .map((verb) => `${label(verb)}${COMMANDS[verb].racers ? ' (racers)' : ''}`), ...armed(race) ? ['!nuke'] : [],
     ...(Object.keys(CHEER_PRICES) as CheerEvent[]).filter((event) => race.chaos.has(event)).sort((a, b) => CHEER_PRICES[a] - CHEER_PRICES[b])
       .map((event) => `${CHEER_PRICES[event]} bits: ${PAID_TITLES[event]}`), ...rewardsOn(race).map((title) => `Channel points: ${title}`)];
 }
 
 /** The titles of the channel-point rewards whose events race setup leaves on. */
-const rewardsOn = (race: Race) => (Object.keys(REWARDS) as PaidEvent[]).filter((event) => race.chaos.has(event)).map((event) => REWARDS[event]!.title);
+const rewardsOn = (race: Race) => (Object.keys(REWARDS) as Reward[]).filter((reward) => rewardOn(race, reward)).map((reward) => REWARDS[reward]!.title);
 
 /** One row of the command board: who may use its commands, and those commands with their argument hints. */
 export interface CommandGroup {
@@ -347,7 +358,7 @@ export interface CommandGroup {
 /** The command board (join window only): every command race setup leaves on, grouped by who can use it. */
 export function commandBoard(race: Race): CommandGroup[] {
   if (race.phase !== 'join' || race.paused || race.trial) return [];
-  const on = interactions.filter((verb) => race.enabled.has(verb));
+  const on = verbs.filter((verb) => race.enabled.has(verb));
   return [
     { heading: 'Join the race', commands: [label('rhino')] },
     { heading: 'Racers', commands: on.filter((verb) => COMMANDS[verb].racers).map(label) },
@@ -401,6 +412,7 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   if (!word.startsWith('!')) return IGNORED;
   if (word === '!nuke') return words.length === 1 ? callNuke(race, line) : IGNORED;
   if (word === '!magnetron') return words.length === 1 && line.via === 'extension' ? freeMagnetron(race, line) : IGNORED;
+  if (word === '!tesla') return words.length === 1 && line.via === 'extension' ? freeTesla(race, line) : IGNORED;
   const verb = word.slice(1) as keyof typeof COMMANDS;
   if (!Object.hasOwn(COMMANDS, verb)) return IGNORED;
   if (verb === 'rhino') {
@@ -445,11 +457,10 @@ export function chat(race: Race, line: ChatLine): ChatResult {
       target = matches[0];
     }
     if (!target) return reject('unknown name');
-    if ((verb === 'missile' || verb === 'tesla') && target.protectedUntil > race.frame) return reject('target protected');
-    if ((verb === 'missile' || verb === 'tesla') && target.immunityUntil > race.frame && target.shieldUntil <= race.frame) return reject('target unable');
+    if (verb === 'missile' && target.protectedUntil > race.frame) return reject('target protected');
+    if (verb === 'missile' && target.immunityUntil > race.frame && target.shieldUntil <= race.frame) return reject('target unable');
   } else {
-    const candidates = race.racers.filter((r) => r.finishedAt === undefined && ((verb !== 'missile' && verb !== 'tesla') || r.immunityUntil <= race.frame || r.shieldUntil > race.frame));
-    target = candidates[Math.floor(random(race.field) * candidates.length)];
+    target = randomTarget(race, verb === 'missile');
     if (!target) return reject('no target available');
   }
   race.cooldowns.set(line.viewerId, race.frame + COMMANDS[verb].cooldown * TICK_HZ);
@@ -462,8 +473,7 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   else if (verb === 'v3') {
     const back = words[1] === 'back' || (!words[1] && standings(race).find((s) => s.finishTime === undefined)?.name === target.name);
     launchV3(race, target, back);
-  } else if (verb === 'tesla') { race.teslas.push({ by: line.name, target, named, x: target.tank!.x / 256, y: target.tank!.y / 256, arrives: race.frame + 2 * TICK_HZ }); race.sounds.push('teslaCharge'); }
-  else if (verb === 'missile') {
+  } else if (verb === 'missile') {
     // From 6 cells behind the target, the way it is facing, so it flies along the track through whoever is there.
     const facing = target.tank!.facing * 2 * Math.PI / 65536, ux = Math.sin(facing), uy = -Math.cos(facing), ticks = Math.round(1.5 * TICK_HZ);
     race.missiles.push({ by: line.name, target, named, arrives: race.frame + ticks, x: target.tank!.x / 256 - 6 * ux, y: target.tank!.y / 256 - 6 * uy,
@@ -498,9 +508,36 @@ function freeMagnetron(race: Race, line: ChatLine): ChatResult {
   return { ok: true, reason: 'queued' };
 }
 
+/** A random tank still racing; for a stun, not one its stun immunity would shrug off, unless shielded. */
+function randomTarget(race: Race, stun: boolean): Racer | undefined {
+  const candidates = race.racers.filter((r) => r.finishedAt === undefined && (!stun || r.immunityUntil <= race.frame || r.shieldUntil > race.frame));
+  return candidates[Math.floor(random(race.field) * candidates.length)];
+}
+
+/** A Tesla strike on a random tank still racing (#249): the tank charges beside it for 2 s, then goes off. */
+function teslaStrike(race: Race, by: string, reference?: string): Racer | undefined {
+  const target = randomTarget(race, true);
+  if (!target) return;
+  race.teslas.push({ by, target, reference, x: target.tank!.x / 256, y: target.tank!.y / 256, arrives: race.frame + 2 * TICK_HZ });
+  race.sounds.push('teslaCharge');
+  return target;
+}
+
+/** The Twitch extension's free Tesla button (#249): a strike held to the viewer cooldown, though chat can't type it. */
+function freeTesla(race: Race, line: ChatLine): ChatResult {
+  if (race.phase !== 'racing' || !race.enabled.has('tesla')) return IGNORED;
+  const cooling = cooldownLeft(race, line);
+  if (cooling) return cooling;
+  const target = teslaStrike(race, line.name);
+  if (!target) return rejectLine(race, line, 'no target available');
+  race.cooldowns.set(line.viewerId, race.frame + TESLA_COOLDOWN * TICK_HZ);
+  addHype(race, HYPE.command);
+  return { ok: true, reason: `tesla ${target.name}` };
+}
+
 /** Seconds a viewer's cooldown runs after `result` of their `verb`: the command's own after a success, what a cooldown bounce says is left. */
 export function cooldownAfter(verb: Interaction | 'magnetron', { ok, reason }: ChatResult): number {
-  return ok ? verb === 'magnetron' ? MAGNETRON.cooldown : COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
+  return ok ? verb === 'magnetron' ? MAGNETRON.cooldown : verb === 'tesla' ? TESLA_COOLDOWN : COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
 }
 
 /** `!nuke` while armed: free, and each viewer counts once per armed spell. */
@@ -527,6 +564,7 @@ function callNuke(race: Race, line: ChatLine): ChatResult {
  */
 export function paid(race: Race, line: PaidLine): ChatResult {
   const cheer = line.via === 'cheer', extension = cheer && line.extension === true;
+  if (line.event === 'tesla') return cheer ? IGNORED : redeemTesla(race, line);
   if (line.event === 'nuke' || (!extension && !race.chaos.has(line.event))) {
     if (cheer) return IGNORED;
     settle(race, line.reference, 'refunded');
@@ -546,6 +584,17 @@ export function paid(race: Race, line: PaidLine): ChatResult {
   race.queue.splice(at < 0 ? race.queue.length : at, 0, turn);
   addHype(race, HYPE[line.via]);
   return { ok: true, reason: 'queued' };
+}
+
+/** A Tesla redemption (#249): strikes straight away, no turn to wait; refunded when switched off, outside a race or with no target. */
+function redeemTesla(race: Race, line: PaidLine): ChatResult {
+  const refund = (reason: string) => { settle(race, line.reference, 'refunded'); return { ok: false, reason }; };
+  if (!race.enabled.has('tesla')) return refund('switched off');
+  if (race.phase !== 'racing' || race.trial) return refund('not racing');
+  const target = teslaStrike(race, line.name, line.reference);
+  if (!target) return refund('no target available');
+  addHype(race, HYPE.redemption);
+  return { ok: true, reason: `tesla ${target.name}` };
 }
 
 /** An accepted interaction from a viewer fills the hype meter and restarts the grace before it drains. */
@@ -990,9 +1039,10 @@ export function stopRace(race: Race): void {
 
 /**
  * At race end every big event still queued or playing is refunded, dropped if chat set it off, or carried to the next
- * race if a cheer did; a Kirov already bombing posts its line.
+ * race if a cheer did; a Kirov already bombing posts its line. A redeemed Tesla strike still charging is refunded too.
  */
 function refundQueue(race: Race): void {
+  for (const strike of race.teslas) { settle(race, strike.reference, 'refunded'); strike.reference = undefined; }
   for (const turn of race.queue.splice(0)) {
     if (turn.cheer) carry(race, turn);
     if (turn.ship?.firstDrop !== undefined) kirovLine(race, turn);
@@ -1074,7 +1124,9 @@ function drive(race: Race) {
     if (strike.arrives > race.frame) continue;
     race.teslas.splice(i, 1);
     race.sounds.push('teslaStrike');
-    for (const r of race.racers) if (r.finishedAt === undefined && r.tank && Math.hypot(r.tank.x / 256 - strike.x, r.tank.y / 256 - strike.y) <= 3) hit(race, r, 'tesla', strike.named && r === t, strike.by);
+    settle(race, strike.reference, 'fulfilled');
+    // Never named (a random tank), so no tank it stuns gets a named hit's protection.
+    for (const r of race.racers) if (r.finishedAt === undefined && r.tank && Math.hypot(r.tank.x / 256 - strike.x, r.tank.y / 256 - strike.y) <= 3) hit(race, r, 'tesla', false, strike.by);
   }
   playEvents(race);
   drainHype(race);

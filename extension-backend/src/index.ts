@@ -15,7 +15,10 @@ const REPLACED = 4000, REFUSED = 4001;
 const OFFLINE = { show: false };
 /** Extension PubSub's largest message. */
 const MAX_MESSAGE = 5 * 1024;
-/** The chat commands the rail's buttons send, bare (#198): a viewer can press nothing else. */
+/**
+ * The chat commands the rail's buttons send, bare (#198): a viewer can press nothing else. `!tesla` and `!magnetron`
+ * work only from here; in chat they are channel-point rewards (#249).
+ */
 const PRESSES = ['!rhino', '!boost', '!missile', '!tesla', '!shield', '!v3', '!nuke', '!magnetron'];
 /** Milliseconds a press waits for the game's answer. */
 const ANSWER_WAIT = 3000;

@@ -5,7 +5,7 @@ import { SETTLE_ACTION, type ChatSource } from '../chat/streamerBot.js';
 import { missingRewards } from '../chat/twitch.js';
 import { HelixError, loginTwitch, logoutTwitch, twitchAccess, twitchLogin, twitchSession } from '../chat/twitchLogin.js';
 import '../panel.css';
-import { RETIRED_REWARDS, REWARDS, type PaidEvent } from '../race/race.js';
+import { RETIRED_REWARDS, REWARDS, type Reward } from '../race/race.js';
 import { savedPath, useFolder } from './read.js';
 import { canLeave, EXTENSION_ID, overlaySlot, wizardSteps, type RaceForms, type Step } from './wizard.js';
 
@@ -393,7 +393,7 @@ export function offerRewards(source: ChatSource, betweenRaces: () => boolean) {
   popup.setAttribute('aria-label', 'New channel-points reward');
   const twitch = chatSource() === 'twitch';
   let dismissed = false;
-  const offer = (event: PaidEvent) => {
+  const offer = (event: Reward) => {
     const { title, prompt, cost } = REWARDS[event]!;
     popup.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>New reward</h1></header><div class="scroll"><section>
       <h2>${title}</h2>

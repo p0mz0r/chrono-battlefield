@@ -55,7 +55,6 @@ During the race (each viewer waits a cooldown between commands):
   !shield              racers only: block harmful interactions for a moment
   !missile [name]      homing missile that stuns a tank (random without name)
   !v3 [back|fwd]       racers only: rocket in a straight line from your tank
-  !tesla [name]        Tesla strike that stuns every tank near one
   !bridge B1           destroy that bridge (only courses with bridges in play)
   !nuke                only when the hype meter is full: enough viewers set
                        it off and every tank is stunned
