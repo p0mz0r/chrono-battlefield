@@ -125,10 +125,10 @@ async function main() {
   // Bundled courses, then those the operator imported (race setup > Import courses), by id.
   const imported = edit ? [] : await importedCourses().catch(() => []);
   // The launcher serves the course files beside the exe (courses\, the release's own included); new ones join `imported`.
-  const folder = edit || import.meta.env.DEV ? {} : await fetch('/__courses').then((res) => res.json() as Promise<Record<string, string>>).catch(() => ({}));
-  const report = await importFolder(folder, imported, (path) => readInstall(path));
+  const launcherFiles = (path: string) => edit || import.meta.env.DEV ? {} : fetch(path).then((res) => res.json() as Promise<Record<string, string>>).catch(() => ({}));
+  const report = await importFolder(await launcherFiles('/__courses'), imported, (path) => readInstall(path));
   // Release courses that differ from the operator's file in courses\: race setup asks which to replace (#270).
-  const offered = offeredCourses(edit || import.meta.env.DEV ? {} : await fetch('/__courses/offered').then((res) => res.json() as Promise<Record<string, string>>).catch(() => ({})));
+  const offered = offeredCourses(await launcherFiles('/__courses/offered'));
   const courses: Record<string, CourseFile> = { ...COURSES, ...Object.fromEntries(imported.map((entry) => [entry.id, entry.course])) };
   const find = (name?: string) => Object.entries(courses).find(([path]) => !name || path === name || path.endsWith(`/${name}.json`))?.[1];
   // A remembered choice may since have been removed (an imported course): then the first course.

@@ -19,18 +19,20 @@ import (
 // lacks is written there, one that differs from the operator's is put in offer for the page to ask about, unless
 // the operator kept their own against that very version. Nothing in dir is ever overwritten; a download that fails
 // or doesn't match its line is skipped, and the next start tries again. Offline it returns at once.
-func syncCourses(base, tag, dir, offer string) error {
+func syncCourses(base, tag, dir, offer string) {
 	sums, err := download(&http.Client{Timeout: 3 * time.Second}, base+"/download/"+tag+"/SHA256SUMS.txt", 1<<16)
 	if err != nil {
-		return err
+		return
 	}
+	// It holds up the window, so the courses share one deadline; what doesn't make it comes on the next start.
+	// ponytail: one file at a time; download them side by side if releases grow to dozens of courses.
+	deadline := time.Now().Add(syncBudget)
 	// Offers are made afresh: one the operator has since settled by hand, or this release no longer makes, goes.
 	old, _ := filepath.Glob(filepath.Join(offer, "*.rhino-course.json"))
 	for _, path := range old {
 		os.Remove(path)
 	}
 	kept, _ := os.ReadFile(filepath.Join(offer, keptFile))
-	client := &http.Client{Timeout: 60 * time.Second}
 	for _, line := range strings.Split(string(sums), "\n") {
 		sum, name, ok := strings.Cut(strings.TrimSpace(line), "  ")
 		if !ok || !courseName(name) {
@@ -44,20 +46,27 @@ func syncCourses(base, tag, dir, offer string) error {
 			}
 			into = offer
 		}
-		data, err := download(client, base+"/download/"+tag+"/"+name, maxCourse)
+		left := time.Until(deadline)
+		if left <= 0 {
+			return
+		}
+		data, err := download(&http.Client{Timeout: left}, base+"/download/"+tag+"/"+name, maxCourse)
 		if err != nil || hash(data) != sum {
 			continue
 		}
 		os.MkdirAll(into, 0o755)
 		os.WriteFile(filepath.Join(into, name), data, 0o644)
 	}
-	return nil
 }
+
+// How long a start waits for course downloads, all of them together. A variable, so a test can run it out.
+var syncBudget = 20 * time.Second
 
 // The largest course file the page is given (a custom map rides inside it).
 const maxCourse = 8 << 20
 
 // In offer: a sha256sum line per release version the operator kept their own file against.
+// ponytail: only grows, a line per kept version; prune lines no release offers any more if it ever gets long.
 const keptFile = "kept.txt"
 
 func hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }

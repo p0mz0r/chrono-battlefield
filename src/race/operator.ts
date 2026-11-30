@@ -1,6 +1,6 @@
 import { readInstall } from '../install/read.js';
 import type { CourseFile } from './course.js';
-import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse } from './courseFile.js';
+import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse, type OfferedCourse } from './courseFile.js';
 import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, running, simulateRace, startNow, TRIAL_SPEED, type Race } from './race.js';
 import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CameraMode } from './view.js';
@@ -58,7 +58,7 @@ function estimatedSeconds(file: CourseFile): number {
  * `report` (what the courses folder import did). Race setup asks about `offered`, the changed release courses (#270).
  * Returns the courses and race setup forms and the trial race, for setup's wizard to borrow.
  */
-export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, sound: VolumeControl, cutTo: (place: number) => void, speed: (step: number) => number, offered: { file: string; name: string }[] = []): RaceForms {
+export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, sound: VolumeControl, cutTo: (place: number) => void, speed: (step: number) => number, offered: OfferedCourse[]): RaceForms {
   const choices = readChoices();
   const save = () => localStorage.setItem(KEY, JSON.stringify(choices));
   switchCamera(choices.camera);
@@ -168,11 +168,12 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   // Release courses that differ from the operator's file (#270): ticked ones replace it, the rest stay unasked
   // until a release changes them again. A replaced one re-imports on the reload, under the same id.
   const offeredSet = root.querySelector<HTMLFieldSetElement>('[name=offered]')!, offeredSection = offeredSet.closest('section')!;
-  toggles(offeredSet, offered.map((o) => o.file), offered.map((o) => o.file), (file) => offered.find((o) => o.file === file)!.name);
+  const offeredFiles = offered.map((o) => o.file), offeredNames = new Map(offered.map((o) => [o.file, o.name]));
+  toggles(offeredSet, offeredFiles, offeredFiles, (file) => offeredNames.get(file)!);
   offeredSection.hidden = !offered.length;
   if (offered.length) root.hidden = false; // asked on start, before a race
   const answerOffer = async (replace: string[]) => {
-    const keep = offered.map((o) => o.file).filter((file) => !replace.includes(file));
+    const keep = offeredFiles.filter((file) => !replace.includes(file));
     const res = await fetch('/__courses/offered', { method: 'POST', body: JSON.stringify({ replace, keep }) }).catch(() => undefined);
     if (!res?.ok) {
       offeredSection.querySelector('.report')!.textContent = `Couldn't update the courses folder: ${res ? await res.text() : 'the launcher is not running'}`;

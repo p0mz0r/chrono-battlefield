@@ -2,9 +2,7 @@
 package main
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -93,17 +91,9 @@ func releaseNotes(base, tag, current string) string {
 // left as it was.
 func install(base, tag, exe string) error {
 	// ponytail: no progress window, the whole exe in memory, 60 s per file; a progress window if the exe outgrows ~8 MB.
-	client := http.Client{Timeout: 60 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	get := func(name string, limit int64) ([]byte, error) {
-		res, err := client.Get(base + "/download/" + tag + "/" + name)
-		if err != nil {
-			return nil, err
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("%s: %s", name, res.Status)
-		}
-		return io.ReadAll(io.LimitReader(res.Body, limit))
+		return download(client, base+"/download/"+tag+"/"+name, limit)
 	}
 	sums, err := get("SHA256SUMS.txt", 1<<16)
 	if err != nil {
@@ -122,7 +112,7 @@ func install(base, tag, exe string) error {
 	if err != nil {
 		return err
 	}
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != want {
+	if hash(data) != want {
 		return errors.New("the download does not match its checksum")
 	}
 	// Written beside it first, so a folder that can't be written to fails before the exe is touched.

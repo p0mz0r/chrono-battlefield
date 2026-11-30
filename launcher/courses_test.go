@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A release v0.2.0 with these course files as assets, each with its line in SHA256SUMS.txt.
@@ -80,6 +81,12 @@ func TestSyncWritesNothingItCannotTrust(t *testing.T) {
 			return courseRelease(t, map[string]string{"../isle.rhino-course.json": "isle", `..\isle.rhino-course.json`: "isle"})
 		}},
 		{"offline", func(t *testing.T) string { return "http://127.0.0.1:1/releases" }},
+		{"no course lines", func(t *testing.T) string { return courseRelease(t, nil) }},
+		{"out of time", func(t *testing.T) string {
+			syncBudget = 0
+			t.Cleanup(func() { syncBudget = 20 * time.Second })
+			return courseRelease(t, map[string]string{"isle.rhino-course.json": "isle"})
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, offer := courseDirs(t)
@@ -172,5 +179,8 @@ func TestSyncOffersAChangedCourseWithoutOverwritingIt(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(offer, "bay.rhino-course.json")); got != "missing" {
 		t.Errorf("offered bay = %q, want none: it matches the release", got)
+	}
+	if got := read(t, filepath.Join(dir, "bay.rhino-course.json")); got != "bay" {
+		t.Errorf("courses\\bay = %q, want it untouched", got)
 	}
 }
