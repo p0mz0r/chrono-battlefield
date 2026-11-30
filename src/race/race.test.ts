@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
+import { readCourseFile } from './courseFile.js';
 import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, droneSpot, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, stopRace, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
 import { importBattlefield } from '../battlefield/import.js';
 
-const COURSES: Record<string, CourseFile> = Object.fromEntries(['courses', 'release-courses'].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.json') && !f.endsWith('.rhino-course.json')).map((f) => [`${dir}/${f}`, JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'))])));
+/** Course files and release export files (`*.rhino-course.json`), by path. */
+const COURSES: Record<string, string> = Object.fromEntries(['courses', 'release-courses'].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => [`${dir}/${f}`, readFileSync(`${dir}/${f}`, 'utf8')])));
 
 /** A grid from rows of chars: `.` clear ground, `#` blocked. */
 function grid(rows: string[]): CellGrid {
@@ -1505,10 +1507,12 @@ describe('war factory', () => {
 
 describeInstall('bundled and release courses', () => {
   it.each(Object.keys(COURSES))('%s loads over its battlefield from the install', async (path) => {
-    const file = COURSES[path]!;
-    // A custom map ships in courses/maps; its theater art still comes from the install.
-    const read = file.source === 'shipped'
-      ? async (p: string, offset?: number, length?: number) => p === file.map ? new Uint8Array(readFileSync(`courses/maps/${p}`)).subarray(offset ?? 0, offset === undefined ? undefined : offset + length!) : readFromDir(p, offset, length)
+    // An export file goes through race setup's own import checks; a custom map travels inside it, its theater art comes from the install.
+    const { course: file, map } = path.endsWith('.rhino-course.json')
+      ? await readCourseFile(path, COURSES[path]!, (p) => readFromDir(p))
+      : { course: JSON.parse(COURSES[path]!) as CourseFile, map: undefined };
+    const read = map
+      ? async (p: string, offset?: number, length?: number) => p === file.map ? map.subarray(offset ?? 0, offset === undefined ? undefined : offset + length!) : readFromDir(p, offset, length)
       : readFromDir;
     const course = loadCourse(file, await read(file.map), (await importBattlefield(read, file.map)).grid);
     expect(course.startGrid).toHaveLength(10);
