@@ -6,6 +6,10 @@ release page show these sections.
 
 ## Unreleased
 
+## 0.3.1
+
+- **Courses:** 10 new courses in race setup, from short sprints to courses of several laps, with forks, war factories and bridges to destroy, on Westwood's maps and on five custom maps that come with their courses. They arrive in your courses folder with the update.
+
 ## 0.3.0
 
 - **Courses with updates:** new courses in a release now arrive in your courses folder with the update, without downloading the zip again. When a release changes a course you already have, race setup lists it and asks: ticked ones replace your file, which is kept beside it as a .bak file.
