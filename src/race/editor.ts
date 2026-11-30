@@ -1,4 +1,5 @@
 import { Container as PixiContainer, Graphics, Point, Text, type Application, type Container } from 'pixi.js';
+import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CellGrid } from '../battlefield/grid.js';
 import { spotLevel, type Cell } from '../movement/index.js';
 import { courseSlug, FACTORY_SIZE, factoryCentre, finishAreaOf, mapHash, type CourseFile, type LinePoint } from './course.js';
@@ -11,7 +12,8 @@ import './editor.css';
 // Loaded only by the dev page. All edits stay in this draft until Save succeeds.
 // `origin` is the course's own file name (`courses/<origin>.json`), empty for a new course.
 export function mountEditor(app: Application, world: Container, grid: CellGrid, bytes: Uint8Array, original: CourseFile,
-  toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[]) => void): void {
+  toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[]) => void,
+  sound: VolumeControl): void {
   const fresh = !origin;
   const file: CourseDraft = structuredClone(original);
   file.forks ??= [];
@@ -79,8 +81,10 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   };
   const navigate = (url: string) => { if (JSON.stringify(file) === clean || confirm('Discard unsaved course changes?')) { writing = true; location.href = url; } };
   window.addEventListener('beforeunload', (event) => { if (!writing && JSON.stringify(file) !== clean) event.preventDefault(); });
+  const volumeKeys = volumeControls(sound);
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { mode = 'select'; modes(); return; }
+    if (volumeKeys(event)) { event.preventDefault(); return; }
     const tool = !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) &&
       panel.querySelector<HTMLButtonElement>(`[data-key="${event.key}"]`);
     if (tool) { event.preventDefault(); tool.click(); return; }
@@ -289,7 +293,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       finish: file.finish ? 'Click a cell to move the finish.' : 'Click a cell to place the finish.',
       bridge: 'Click a bridge to add it to the bridges in play.',
       factory: `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
-    }[mode]} Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools · Esc selects.`;
+    }[mode]} Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools · Esc selects · M mute · − + volume.`;
   };
   // The selected tool and what a click on the battlefield does with it.
   const modes = () => {

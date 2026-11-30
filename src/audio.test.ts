@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { readFromDir } from '../test/install.js';
-import { loadSounds } from './audio.js';
+import { loadSounds, volumeKey } from './audio.js';
 import type { ReadFile } from './ra2/mount.js';
 
 it.skipIf(!process.env.RA2_DIR)('plays stock cues with duplicate, Limit, mute and volume controls; a second load reads no audio', async () => {
@@ -71,4 +71,11 @@ it.skipIf(!process.env.RA2_DIR)('plays stock cues with duplicate, Limit, mute an
     for (let n = 0; n < 12; n++) sound.volume(-0.1);
     expect(sound.volume(-0.1).gain).toBe(0);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('maps M to mute and −/+ (or =) to a tenth of volume; typing in a field changes nothing', () => {
+  const field = { closest: (s: string) => (s.includes('input') ? {} : null) }, canvas = { closest: () => null };
+  const key = (k: string, target: object = canvas, extra = {}) => volumeKey({ key: k, target, repeat: false, altKey: false, ctrlKey: false, metaKey: false, ...extra });
+  expect([key('m'), key('M'), key('-'), key('+'), key('='), key('x')]).toEqual(['mute', 'mute', -0.1, 0.1, 0.1, undefined]);
+  expect([key('m', field), key('-', canvas, { ctrlKey: true }), key('m', canvas, { repeat: true })]).toEqual([undefined, undefined, undefined]);
 });

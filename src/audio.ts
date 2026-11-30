@@ -81,9 +81,41 @@ async function decodeSounds(read: ReadFile): Promise<Record<Cue, Decoded>> {
 
 /** The master volume: gain 0..1 and whether mute holds it at silence. */
 export type Volume = { gain: number; muted: boolean };
+export type VolumeControl = { mute(): Volume; volume(step: number): Volume };
+
+type VolumeEvent = Pick<KeyboardEvent, 'key' | 'repeat' | 'altKey' | 'ctrlKey' | 'metaKey'> & { target: unknown };
+
+/** M mutes, − and + step the master volume a tenth; nothing while someone types in a field. */
+export function volumeKey(event: VolumeEvent): 'mute' | number | undefined {
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+  if ((event.target as Partial<Element> | null)?.closest?.('input, select, textarea')) return;
+  const key = event.key.toLowerCase();
+  return key === 'm' ? 'mute' : key === '-' ? -0.1 : key === '+' || key === '=' ? 0.1 : undefined;
+}
+
+/** Adds the volume indicator (right edge, 1.5 s after a change) and returns a key handler: true when the key set the volume. */
+export function volumeControls(sound: VolumeControl): (event: VolumeEvent) => boolean {
+  const indicator = document.createElement('div'); indicator.id = 'volume';
+  const icon = document.createElement('span'), gauge = document.createElement('div'), label = document.createElement('span');
+  gauge.append(document.createElement('div')); indicator.append(icon, gauge, label); document.body.append(indicator);
+  let hide: ReturnType<typeof setTimeout> | undefined;
+  return (event) => {
+    const action = volumeKey(event);
+    if (action === undefined) return false;
+    const { gain, muted } = action === 'mute' ? sound.mute() : sound.volume(action);
+    const percent = muted ? 0 : Math.round(gain * 100);
+    indicator.style.setProperty('--volume', `${percent}%`);
+    icon.textContent = muted ? '🔇' : '🔊';
+    label.textContent = muted ? 'Muted' : `${percent}%`;
+    indicator.classList.add('on');
+    clearTimeout(hide);
+    hide = setTimeout(() => indicator.classList.remove('on'), 1500);
+    return true;
+  };
+}
 
 /** Plays the stock cues. Decoded sounds are cached with the course import, so a hit reads no audio from the install. */
-export async function loadSounds(read: ReadFile, store: Store = importStore): Promise<{ play(cue: string): void; mute(): Volume; volume(step: number): Volume }> {
+export async function loadSounds(read: ReadFile, store: Store = importStore): Promise<VolumeControl & { play(cue: string): void }> {
   const decoded = await cachedImport(store, read, 'sounds', () => decodeSounds(read));
   const context = new AudioContext();
   const master = context.createGain();
