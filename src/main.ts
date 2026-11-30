@@ -13,7 +13,7 @@ import { desolatorFrame } from './assets/rhino.js';
 import { loadSounds } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
-import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
+import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
@@ -263,6 +263,7 @@ async function main() {
   /** Prerender frame for a heading in cells (see the Rhino's `+ 8` below). */
   const frameOf = (dx: number, dy: number) => (Math.round((Math.atan2(dx, -dy) / (2 * Math.PI)) * 32) + 40) % 32;
   let fxUsed = 0;
+  const droneSprites: Sprite[] = [];
   const put = (tex: Texture, x: number, y: number) => {
     const sprite = (fx.children[fxUsed++] as Sprite | undefined) ?? fx.addChild(new Sprite());
     sprite.anchor.set(0.5);
@@ -582,11 +583,15 @@ async function main() {
     }
     drawFactories(editorFactories ?? race.course.factories);
     // Terror drones scuttle to their tanks, walking their SHP's 6 frames a facing; `dron.shp`'s facings run anticlockwise on screen from straight up.
-    for (const d of race.drones) {
+    // They sort among the bridges as tanks do, so one on a deck draws on it and one on the road below draws under it (#250).
+    race.drones.forEach((d, i) => {
       const { x: sx, y: sy } = STEPS[d.facing]!, facing = (8 - Math.round(Math.atan2(sx - sy, -(sx + sy) / 2) / (Math.PI / 4)) % 8) % 8;
-      const p = toScreen(d.x, d.y, floorLevel(grid, d.x, d.y));
-      put(droneTex[facing * 6 + Math.floor(now * ANIM_FPS / TICK_HZ) % 6]!, p.x, p.y);
-    }
+      const on = droneSpot(d), p = toScreen(d.x, d.y, tankLevel(d.x, d.y, on));
+      const sprite = droneSprites[i] ??= things.addChild(Object.assign(new Sprite(), { anchor: 0.5 }));
+      Object.assign(sprite, { texture: droneTex[facing * 6 + Math.floor(now * ANIM_FPS / TICK_HZ) % 6]!, visible: true, zIndex: (d.x + d.y + 1) * 15 + (on.deck ? 60 : 0) });
+      sprite.position.set(p.x, p.y);
+    });
+    for (let i = race.drones.length; i < droneSprites.length; i++) droneSprites[i]!.visible = false;
     // The Magnetron rolls in behind its target as its turn comes and beams it up; it holds the beam while the tank flies back, then fades out.
     if (magnetronTurn?.stand) {
       const flight = MAGNETRON.flight * TICK_HZ;

@@ -8,6 +8,7 @@ release page show these sections.
 
 - **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
 - **!missile:** the missile now comes from behind its target along the track and stuns every tank in its way, on the way to its target and as it flies on past it; a shield spares only its own tank.
+- **Terror drones:** a drone crossing a high bridge now drives over the deck instead of being drawn on the ground below it, and one passing under a bridge is hidden by the deck.
 - **Trial race speed:** during a trial race, the comma and full stop keys slow it down or speed it up between 100% and 300%; the volume indicator shows the speed. The race comes out the same at any speed, and a live race always runs at 100%.
 
 ## 0.2.1

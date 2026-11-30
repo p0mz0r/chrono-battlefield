@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
-import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, stopRace, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
+import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, droneSpot, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, stopRace, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
@@ -1241,6 +1241,18 @@ describe('war factory', () => {
   it('sets off a terror drone at once and every 5 s while a tank is in range', () => {
     const race = held();
     expect(dronesOut(race, 16)).toEqual([1, 151, 301, 451]);
+  });
+
+  it('is drawn on the spot whose cell it is in: the one it left until it crosses into the next (#250)', () => {
+    const race = held();
+    tickRace(race);
+    const d = race.drones[0]!, seen = new Set<string>();
+    for (let i = 0; i < 3 * TICK_HZ && race.drones.includes(d); i++, tickRace(race)) {
+      const on = droneSpot(d);
+      expect([on.x, on.y]).toEqual([Math.floor(d.x), Math.floor(d.y)]);
+      seen.add(on === d.at ? 'at' : 'from');
+    }
+    expect(seen).toEqual(new Set(['at', 'from']));
   });
 
   it('sets off none while no tank is in range', () => {

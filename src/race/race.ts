@@ -110,6 +110,8 @@ export interface Drone {
   y: number;
   /** The spot it is driving into (or stands in), as a tank's `headTo`; its route starts here. */
   at: Spot;
+  /** The spot it drove out of into `at`, so a drone leaving a bridge deck is still on it until it reaches the next cell. */
+  from: Spot;
   /** Facings (0-7) still to drive from `at`. */
   path: number[];
   /** The target's cell its route leads to; undefined until it has one. */
@@ -1130,7 +1132,7 @@ function warFactories(race: Race): void {
       findRoute(race.field.grid, door, r.tank.cell) !== undefined);
     if (!eligible.length) return;
     const target = eligible[Math.floor(random(race.field) * eligible.length)]!;
-    race.drones.push({ factory: i, target, x: door.x + 0.5, y: door.y + 0.5, at: door, path: [], goal: undefined, facing: 4 });
+    race.drones.push({ factory: i, target, x: door.x + 0.5, y: door.y + 0.5, at: door, from: door, path: [], goal: undefined, facing: 4 });
     race.factoryNext[i] = race.frame + WAR_FACTORY.every * TICK_HZ;
     race.sounds.push('droneOut');
   });
@@ -1171,10 +1173,13 @@ function driveDrone(race: Race, d: Drone): boolean {
   // ponytail: a step ends at the cell centre, so a drone loses the rest of that frame's move; carry it over if drones look slow.
   if (!toward(d.at.x + 0.5, d.at.y + 0.5)) return true;
   const face = d.path.shift(), next = face === undefined ? undefined : stepTo(grid, d.at, face);
-  if (next) [d.at, d.facing] = [next, face!];
+  if (next) [d.from, d.at, d.facing] = [d.at, next, face!];
   else d.goal = undefined; // the grid changed under it (a bridge went): route again
   return true;
 }
+
+/** The spot a drone is in: `at` once it has crossed into that cell, the spot it came from until then (#250). */
+export const droneSpot = (d: Drone): Spot => Math.floor(d.x) === d.at.x && Math.floor(d.y) === d.at.y ? d.at : d.from;
 
 /**
  * Speed factor radiation leaves `r` at: from 1 at a patch's edge linearly down to `DESOLATOR.centre` at its centre,
