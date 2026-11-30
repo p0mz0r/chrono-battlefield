@@ -1,0 +1,111 @@
+{
+  "name": "Oasis Crossroads",
+  "map": "2_arabian_oasis.map",
+  "mapHash": "crc32:ec5ce390",
+  "source": "shipped",
+  "author": "saremGts",
+  "link": "https://github.com/CnCNet/cncnet-yr-client-package/blob/aace040e61b63365c924163ed9a27e906ea5fbbb/package/Maps/Yuri's%20Revenge/2_arabian_oasis.map",
+  "startGrid": [
+    [
+      111,
+      137
+    ],
+    [
+      112,
+      137
+    ],
+    [
+      110,
+      135
+    ],
+    [
+      109,
+      135
+    ],
+    [
+      113,
+      137
+    ],
+    [
+      108,
+      135
+    ],
+    [
+      110,
+      134
+    ],
+    [
+      109,
+      134
+    ],
+    [
+      108,
+      134
+    ],
+    [
+      116,
+      136
+    ]
+  ],
+  "waypoints": [
+    [
+      100,
+      122
+    ],
+    [
+      44,
+      96
+    ],
+    [
+      88,
+      58
+    ],
+    [
+      97,
+      110
+    ]
+  ],
+  "laps": [
+    {
+      "from": 0,
+      "to": 3,
+      "count": 2
+    }
+  ],
+  "forks": [
+    {
+      "from": 0,
+      "to": 2,
+      "via": [
+        [
+          125,
+          112
+        ],
+        [
+          146,
+          92
+        ],
+        [
+          120,
+          70
+        ]
+      ],
+      "weight": 45
+    }
+  ],
+  "finish": [
+    104,
+    126
+  ],
+  "bridges": [],
+  "factories": [
+    [
+      138,
+      95
+    ],
+    [
+      100,
+      91
+    ]
+  ]
+}

@@ -1506,7 +1506,11 @@ describe('war factory', () => {
 describeInstall('bundled and release courses', () => {
   it.each(Object.keys(COURSES))('%s loads over its battlefield from the install', async (path) => {
     const file = COURSES[path]!;
-    const course = loadCourse(file, await readFromDir(file.map), (await importBattlefield(readFromDir, file.map)).grid);
+    // A custom map ships in courses/maps; its theater art still comes from the install.
+    const read = file.source === 'shipped'
+      ? async (p: string, offset?: number, length?: number) => p === file.map ? new Uint8Array(readFileSync(`courses/maps/${p}`)) : readFromDir(p, offset, length)
+      : readFromDir;
+    const course = loadCourse(file, await read(file.map), (await importBattlefield(read, file.map)).grid);
     expect(course.startGrid).toHaveLength(10);
     expect(course.finishArea.size).toBeGreaterThan(0);
   }, 30_000);

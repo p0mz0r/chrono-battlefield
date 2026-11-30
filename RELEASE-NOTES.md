@@ -6,6 +6,7 @@ release page show these sections.
 
 ## Unreleased
 
+- **Courses:** 10 new courses in race setup, from 60-second sprints to multi-lap circuits, with forks, war factories and bridges to blow up, on Westwood battlefields and on five community maps that come with the game.
 - **Tesla strike:** now a channel-point reward instead of the free `!tesla` command, which chat can no longer type. A redemption strikes a random tank still racing, and is refunded if the strike can't go off. Between races the game asks its price (250 offered): Twitch direct creates it at that price, with Streamer.bot you make it by hand. It shows as `Channel points: Tesla` on the command list and under Channel points on the command board, and the Tesla switch in race setup turns it on or off. The Twitch extension's Tesla button still works.
 - **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
 - **!missile:** the missile now comes from behind its target along the track and stuns every tank in its way, on the way to its target and as it flies on past it; a shield spares only its own tank.
