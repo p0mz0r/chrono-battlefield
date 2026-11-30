@@ -354,7 +354,7 @@ The unfinished tank with the most course progress.
 _Avoid_: Leader, first place, pole
 
 **Bridge**:
-A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes.
+A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes. On a naval course a low bridge is a wall for ships: destroying it opens the channel, and repairing it closes it again, as long as every unfinished ship can still reach the finish. Ships pass under high bridges, which are never in play there.
 _Avoid_: Overpass
 
 **Install**:
