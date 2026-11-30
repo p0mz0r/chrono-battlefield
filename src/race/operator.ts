@@ -1,6 +1,6 @@
 import { readInstall } from '../install/read.js';
 import type { CourseFile } from './course.js';
-import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse } from './courseFile.js';
+import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse, type OfferedCourse } from './courseFile.js';
 import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, running, simulateRace, startNow, TRIAL_SPEED, type Race } from './race.js';
 import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CameraMode } from './view.js';
@@ -55,9 +55,10 @@ function estimatedSeconds(file: CourseFile): number {
 /**
  * In-page operator controls. Selection reloads only when the chosen course needs another battlefield.
  * `courses` holds bundled and `imported` courses by id; the Courses screen adds and removes imported ones, and shows
- * `report` (what the courses folder import did). Returns the courses and race setup forms and the trial race, for setup's wizard to borrow.
+ * `report` (what the courses folder import did). Race setup asks about `offered`, the changed release courses (#270).
+ * Returns the courses and race setup forms and the trial race, for setup's wizard to borrow.
  */
-export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, sound: VolumeControl, cutTo: (place: number) => void, speed: (step: number) => number): RaceForms {
+export function mountOperator(race: Race, courses: Record<string, CourseFile>, imported: ImportedCourse[], report: string[], current: string, switchCamera: (mode: CameraMode) => void, sound: VolumeControl, cutTo: (place: number) => void, speed: (step: number) => number, offered: OfferedCourse[]): RaceForms {
   const choices = readChoices();
   const save = () => localStorage.setItem(KEY, JSON.stringify(choices));
   switchCamera(choices.camera);
@@ -65,6 +66,9 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   root.id = 'race-setup';
   root.hidden = true;
   root.innerHTML = `<div class="panel setup race"><div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>Race setup</h1></header><div class="scroll race-form">
+    <section class="offered" hidden><h2>Updated courses</h2><p>This release changed courses you have. Ticked ones replace your file in the courses folder, which stays beside it as a .bak file.</p>
+      <fieldset name="offered" class="tiles" aria-label="Updated courses"></fieldset><div class="report" role="status"></div>
+      <div class="answer"><button type="button" class="primary" name="replace">Replace ticked</button><button type="button" name="keep">Keep mine</button></div></section>
     <section><h2>Course</h2><select name="course" aria-label="Course"></select></section>
     <section><h2>Timers</h2><div class="timers"><label>Join window <input name="join" type="number" min="1" step="1"> s</label><label>Finish timer <input name="finish" type="number" min="1" step="1"> s</label></div></section>
     <section><h2>Audience interactions <b class="count"></b></h2><fieldset name="verbs" class="tiles" aria-label="Audience interactions"></fieldset></section>
@@ -86,6 +90,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
       .race-form .timers label { display: flex; align-items: center; gap: 8px; }
       .race-form .timers input { width: 5.5em; }
       .race-form .tiles { grid-template-columns: repeat(3, 1fr); }
+      .race-form .offered .answer { display: flex; gap: 8px; margin-top: 10px; }
       .race-form label:has([type=file]) { display: block; margin-bottom: 10px; }
       .race-form input[type=file] { display: block; width: 100%; margin-top: 4px; }
       .race-form .messages { white-space: pre-line; }
@@ -160,6 +165,25 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   toggles(verbs, VERBS, choices.enabled, (verb) => verb);
   toggles(chaos, CHAOS, choices.chaos, (c) => c === 'hype' ? 'hype meter & nuke' : c === 'warFactory' ? 'war factories' : BIG_EVENTS[c as keyof typeof BIG_EVENTS].label.toLowerCase());
   const checked = (set: HTMLFieldSetElement) => [...set.querySelectorAll<HTMLInputElement>('input:checked')].map((box) => box.name);
+  // Release courses that differ from the operator's file (#270): ticked ones replace it, the rest stay unasked
+  // until a release changes them again. A replaced one re-imports on the reload, under the same id.
+  const offeredSet = root.querySelector<HTMLFieldSetElement>('[name=offered]')!, offeredSection = offeredSet.closest('section')!;
+  const offeredFiles = offered.map((o) => o.file), offeredNames = new Map(offered.map((o) => [o.file, o.name]));
+  toggles(offeredSet, offeredFiles, offeredFiles, (file) => offeredNames.get(file)!);
+  offeredSection.hidden = !offered.length;
+  if (offered.length) root.hidden = false; // asked on start, before a race
+  const answerOffer = async (replace: string[]) => {
+    const keep = offeredFiles.filter((file) => !replace.includes(file));
+    const res = await fetch('/__courses/offered', { method: 'POST', body: JSON.stringify({ replace, keep }) }).catch(() => undefined);
+    if (!res?.ok) {
+      offeredSection.querySelector('.report')!.textContent = `Couldn't update the courses folder: ${res ? await res.text() : 'the launcher is not running'}`;
+      return;
+    }
+    if (replace.length) location.reload();
+    else offeredSection.hidden = true;
+  };
+  root.querySelector<HTMLButtonElement>('[name=replace]')!.onclick = () => answerOffer(checked(offeredSet));
+  root.querySelector<HTMLButtonElement>('[name=keep]')!.onclick = () => answerOffer([]);
   const valid = () => [choices.joinSeconds, choices.finishSeconds].every((n) => Number.isInteger(n) && n > 0);
   const count = () => { for (const set of [verbs, chaos]) set.closest('section')!.querySelector('.count')!.textContent = `${checked(set).length}/${set.elements.length}`; };
   count();

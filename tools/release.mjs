@@ -62,8 +62,10 @@ end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(offset, 16);
 const zip = `rhino-race-${version}.zip`;
 for (const old of readdirSync('release').filter((f) => /^rhino-race.*\.zip$/.test(f))) rmSync(join('release', old));
 writeFileSync(join('release', zip), Buffer.concat([...local, dir, end]));
-// sha256sum format, so `sha256sum -c SHA256SUMS.txt` (or Get-FileHash by eye) checks a download.
-writeFileSync('release/SHA256SUMS.txt', [zip, 'rhino-race.exe'].map((f) => `${createHash('sha256').update(readFileSync(join('release', f))).digest('hex')}  ${f}\n`).join(''));
+// sha256sum format, so `sha256sum -c SHA256SUMS.txt` (or Get-FileHash by eye) checks a download. Each release course
+// is an asset of its own too, under its bare name: its line is how an installed exe finds it (ADR 0010, #270).
+const sums = [[zip, join('release', zip)], ['rhino-race.exe', 'release/rhino-race.exe'], ...releaseCourses.map((f) => [f, join('release/courses', f)])];
+writeFileSync('release/SHA256SUMS.txt', sums.map(([name, path]) => `${createHash('sha256').update(readFileSync(path)).digest('hex')}  ${name}\n`).join(''));
 console.log(`release/${zip}: ${files.length} entries, ${releaseCourses.length} release courses`);
 
 // RELEASE-NOTES.md becomes release/RELEASE-NOTES.txt, every version newest first under "Version X.Y.Z" lines (an

@@ -1,6 +1,7 @@
 # A pushed tag v<version> (the version in package.json) builds the release and publishes it as a GitHub release (#210).
 # Installed exes update from it (ADR 0010): never rename the v<version> tag, the rhino-race.exe asset or
 # SHA256SUMS.txt and its lines, or RELEASE-NOTES.txt and its "Version X.Y.Z" lines, or every copy out there stops updating.
+# Each <name>.rhino-course.json asset, found by its SHA256SUMS.txt line, reaches every installed exe's courses\ (#270).
 name: Release
 on:
   push:
@@ -29,7 +30,7 @@ jobs:
       - run: npm run build
       - run: grep -q . release/release-body.md || { echo "RELEASE-NOTES.md's '## ${GITHUB_REF_NAME#v}' is empty"; exit 1; }
         shell: bash
-      - run: gh release create "$GITHUB_REF_NAME" release/rhino-race-*.zip release/rhino-race.exe release/SHA256SUMS.txt release/RELEASE-NOTES.txt --title "Rhino Race ${GITHUB_REF_NAME#v}" --notes-file release/release-body.md
+      - run: gh release create "$GITHUB_REF_NAME" release/rhino-race-*.zip release/rhino-race.exe release/SHA256SUMS.txt release/RELEASE-NOTES.txt release/courses/*.rhino-course.json --title "Rhino Race ${GITHUB_REF_NAME#v}" --notes-file release/release-body.md
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

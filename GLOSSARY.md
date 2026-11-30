@@ -318,7 +318,7 @@ A start grid, ordered waypoints and a finish area laid over a battlefield; tanks
 _Avoid_: Path, track, route
 
 **Course file**:
-One file, `<name>.rhino-course.json`, that carries a course to an operator, with its custom map inside when it has one; the operator imports it in race setup.
+One file, `<name>.rhino-course.json`, that carries a course to an operator, with its custom map inside when it has one; the operator imports it in race setup, or puts it in the `courses` folder beside the exe, where a release's own course files also arrive with the update.
 _Avoid_: Course pack, map pack, export
 
 **Waypoint**:
