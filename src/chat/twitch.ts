@@ -84,7 +84,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
       const is_enabled = !keepalive && race.phase === 'racing' && !race.trial && rewardOn(race, event);
       return { is_enabled, is_paused: is_enabled && globalCooldown(race, event) > 0 };
     };
-    const changed = (event: Reward) => shown[event]?.is_enabled !== want(event).is_enabled || shown[event]?.is_paused !== want(event).is_paused;
+    const changed = (event: Reward) => { const { is_enabled, is_paused } = want(event); return shown[event]?.is_enabled !== is_enabled || shown[event]?.is_paused !== is_paused; };
     return Promise.all((Object.keys(rewards) as Reward[]).filter((event) => rewards[event] && changed(event)).map((event) => {
       const state = shown[event] = want(event);
       return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, state, { keepalive }).then(() => true, () => { delete shown[event]; return false; });

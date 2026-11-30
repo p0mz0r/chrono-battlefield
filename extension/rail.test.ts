@@ -127,13 +127,13 @@ describe('the cooldown ring', () => {
     expect(rail(on, '42', undefined, 14_000)).toMatchObject({ magnetron: true, bits: [] });
     expect(rail(heard({ racers: [me] }, 13_000), '42', undefined, 14_000)).toMatchObject({ magnetron: false });
     expect(rail(on, '42', undefined, 14_000, reply('magnetron', true, 'queued')))
-      .toMatchObject({ magnetron: false, randomTank: ['boost', 'missile', 'tesla'], cooldown: { used: 'magnetron', shared: 'magnetron', left: 18_000, total: 30_000 } });
+      .toMatchObject({ magnetron: false, randomTank: ['boost', 'missile', 'tesla'], cooldown: { used: 'magnetron', reward: 'magnetron', left: 18_000, total: 30_000 } });
     expect(rail(on, '42', undefined, 14_000, reply('boost', true, 'boost Seth'))).toMatchObject({ magnetron: false });
   });
 
   it('keeps the free Tesla tile, though chat can only redeem it now, folding only it for the 30 s global cooldown', () => {
     expect(rail(heard({ racers: [me] }, 3000), '42', undefined, 3000, reply('tesla', true, 'tesla Seth')))
-      .toMatchObject({ ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile'], cooldown: { used: 'tesla', shared: 'tesla', left: 29_000, total: 30_000 } });
+      .toMatchObject({ ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile'], cooldown: { used: 'tesla', reward: 'tesla', left: 29_000, total: 30_000 } });
     expect(rail(heard({ racers: [me], interactions: ['boost', 'missile'] }), '42', undefined, 1000)).toMatchObject({ randomTank: ['boost', 'missile'] });
   });
 
@@ -144,7 +144,7 @@ describe('the cooldown ring', () => {
 
   it.each(['tesla', 'magnetron'] as const)('shows the ring for the global cooldown a %s press bounced off, folding only that tile', (action) => {
     const r = rail(heard({ racers: [me], paid: ['magnetron'] }, 3000), '42', undefined, 3000, reply(action, false, 'cooldown 12 s'));
-    expect(r).toMatchObject({ ownTank: ['shield', 'v3'], magnetron: action !== 'magnetron', cooldown: { used: undefined, shared: action, left: 11_000, total: 12_000 } });
+    expect(r).toMatchObject({ ownTank: ['shield', 'v3'], magnetron: action !== 'magnetron', cooldown: { used: undefined, reward: action, left: 11_000, total: 12_000 } });
     expect(r.state === 'race' && r.randomTank.includes('tesla')).toBe(action !== 'tesla');
   });
 

@@ -69,6 +69,7 @@ export const REWARDS: Partial<Record<Reward, { title: string; prompt: string; co
 };
 /** What a channel-point reward sets off: the Magnetron, a big event, or a Tesla strike, an instant audience interaction. */
 export type Reward = 'magnetron' | 'tesla';
+export const isReward = (action: string): action is Reward => Object.hasOwn(REWARDS, action);
 /** Whether race setup leaves `reward`'s event on: the Magnetron under Chaos, the Tesla strike under Audience interactions. */
 export const rewardOn = (race: Race, reward: Reward) => reward === 'tesla' ? race.enabled.has('tesla') : race.chaos.has(reward);
 /** Titles of the rewards paid events had before they became cheers only (#184): their redemptions are refunded. */
@@ -549,7 +550,7 @@ function freeTesla(race: Race, line: ChatLine): ChatResult {
  * Tesla or Magnetron, what a cooldown bounce says is left.
  */
 export function cooldownAfter(verb: Interaction | 'magnetron', { ok, reason }: ChatResult): number {
-  return ok ? verb === 'magnetron' || verb === 'tesla' ? GLOBAL_COOLDOWN : COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
+  return ok ? isReward(verb) ? GLOBAL_COOLDOWN : COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
 }
 
 /** `!nuke` while armed: free, and each viewer counts once per armed spell. */
