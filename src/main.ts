@@ -405,7 +405,7 @@ async function main() {
     if (race.phase === 'join' && lastPhase !== 'join') manualFrame = undefined;
     lastPhase = race.phase;
     if (!['countdown', 'racing'].includes(race.phase)) leaveDirector(); // the trial race is over
-    if (!edit || editorFrame) { // the camera, before anything is placed: labels counter-scale against it
+    if (!edit || editorFrame) { // the camera (the editor's only in Director), before anything is placed: labels counter-scale against it
     shot = cameraMode === 'director' && race.phase === 'racing' ? directorShot(race, shot) : undefined;
     const scale = zoom || (cameraMode === 'director' && race.phase === 'racing' ? Math.max(1.8, overviewScale() * 2.5) : overviewScale());
     // `?zoom` without `?cell` follows the leading unfinished tank.

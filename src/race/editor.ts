@@ -296,7 +296,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       finish: file.finish ? 'Click a cell to move the finish.' : 'Click a cell to place the finish.',
       bridge: 'Click a bridge to add it to the bridges in play.',
       factory: `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
-    }[mode]} ${trialKey(race, 'c') ? `C ${director.on() ? 'free view' : 'Director'} · 1–0 follow a place` : 'Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools'} · Esc selects · M mute · − + volume.`;
+    }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools'
+      : director.on() ? 'C leaves Director · 1–0 follow a place' : 'C Director · 1–0 follow a place · wheel zooms · middle drag pans'} · Esc selects · M mute · − + volume.`;
   };
   // The selected tool and what a click on the battlefield does with it.
   const modes = () => {
