@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CellGrid } from '../movement/index.js';
 import { loadCourse, mapHash } from '../race/course.js';
-import { createRace, endRace, eventChips, openJoinWindow, REWARDS as GAME_REWARDS, type Race } from '../race/race.js';
+import { TICK_HZ, type CellGrid } from '../movement/index.js';
+import { chat, createRace, endRace, eventChips, GLOBAL_COOLDOWN, openJoinWindow, REWARDS as GAME_REWARDS, type Race } from '../race/race.js';
 import { connectTwitch } from './twitch.js';
 import { loginTwitch, logoutTwitch, twitchSession } from './twitchLogin.js';
 
@@ -433,6 +433,38 @@ describe('Twitch direct chat source', () => {
     // Hidden now: nothing more to send.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sent()).toHaveLength(8);
+  });
+
+  it('pauses a reward on Twitch while its global cooldown runs, after a redemption or an extension press, trying a failed change again', async () => {
+    let down = false;
+    twitch.on(UPDATE, () => down ? { status: 503 } : { body: { data: [{}] } });
+    const sent = (from: number) => twitch.sent(UPDATE).slice(from).map((c) => [c.url.searchParams.get('id'), JSON.parse(c.body).is_enabled, JSON.parse(c.body).is_paused]);
+    await startRace();
+    let from = twitch.sent(UPDATE).length;
+    redeemMagnetron();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent(from)).toEqual([['rew-1', true, true]]); // the Tesla's runs apart
+    from = twitch.sent(UPDATE).length;
+    race.frame += GLOBAL_COOLDOWN * TICK_HZ;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent(from)).toEqual([['rew-1', true, false]]);
+    expect(chat(race, { viewerId: 'twitch:8', name: 'Wes', text: '!magnetron', via: 'extension' }).ok).toBe(true);
+    from = twitch.sent(UPDATE).length;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent(from)).toEqual([['rew-1', true, true]]);
+    down = true;
+    race.frame += GLOBAL_COOLDOWN * TICK_HZ;
+    await vi.advanceTimersByTimeAsync(300);
+    down = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent(from + 1)).toEqual([['rew-1', true, false], ['rew-1', true, false]]);
+    // Hidden between races: never left paused, nor paused while hidden.
+    expect(chat(race, { viewerId: 'twitch:9', name: 'Xan', text: '!magnetron', via: 'extension' }).ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(300);
+    from = twitch.sent(UPDATE).length;
+    endRace(race);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent(from)).toEqual([['rew-1', false, false], ['rew-2', false, false]]);
   });
 
   it('hides its shown rewards as the page or the source closes, in requests that outlive the page', async () => {

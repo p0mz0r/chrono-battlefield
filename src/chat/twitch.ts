@@ -1,4 +1,4 @@
-import { chat, cheerEvent, paid, RETIRED_REWARDS, rewardOn, REWARDS, type Race, type Reward } from '../race/race.js';
+import { chat, cheerEvent, globalCooldown, paid, RETIRED_REWARDS, rewardOn, REWARDS, type Race, type Reward } from '../race/race.js';
 import { heldRedemptions, RETRY, type ChatSource } from './streamerBot.js';
 import { HelixError, REWARDS_KEY, TWITCH_CLIENT_ID, twitchSession, type Fetch } from './twitchLogin.js';
 
@@ -66,23 +66,28 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
     listed = true;
   };
 
-  /** Whether Twitch shows each reward, as far as the game knows; missing when unknown or a change failed. */
-  const shown: Partial<Record<Reward, boolean>> = {};
-  /** The phase the rewards were last checked for, trial or not. */
+  /** Whether Twitch shows each reward, and pauses it, as far as the game knows; missing when unknown or a change failed. */
+  const shown: Partial<Record<Reward, { is_enabled: boolean; is_paused: boolean }>> = {};
+  /** The phase the rewards were last checked for, trial or not, and which global cooldowns ran. */
   let checkedFor: string | undefined;
-  const phaseKey = () => race.phase + race.trial;
+  const phaseKey = () => race.phase + race.trial + (Object.keys(REWARDS) as Reward[]).map((event) => globalCooldown(race, event) > 0);
   /** When to try again after Twitch failed a change, and the wait after that one: doubling while it keeps failing. */
   let retryAt = Infinity, retryWait = RETRY.first;
   /**
-   * Viewers see the game's rewards only while a real race runs, and never one switched off in race setup (#227). Checked
-   * on each phase change, and a change Twitch failed is tried again after a growing wait. Disabling leaves redemptions
-   * already waiting; the race-end refund settles those.
+   * Viewers see the game's rewards only while a real race runs, and never one switched off in race setup (#227); a shown
+   * one is paused while its global cooldown runs (#251). Checked on each phase change and cooldown start or end, and a
+   * change Twitch failed is tried again after a growing wait. Disabling leaves redemptions already waiting; the race-end
+   * refund settles those, and a redemption that beats the pause is refunded by the race.
    */
   const showRewards = (keepalive = false) => {
-    const on = (event: Reward) => !keepalive && race.phase === 'racing' && !race.trial && rewardOn(race, event);
-    return Promise.all((Object.keys(rewards) as Reward[]).filter((event) => rewards[event] && shown[event] !== on(event)).map((event) => {
-      const enabled = shown[event] = on(event);
-      return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, { is_enabled: enabled }, { keepalive }).then(() => true, () => { delete shown[event]; return false; });
+    const want = (event: Reward) => {
+      const is_enabled = !keepalive && race.phase === 'racing' && !race.trial && rewardOn(race, event);
+      return { is_enabled, is_paused: is_enabled && globalCooldown(race, event) > 0 };
+    };
+    const changed = (event: Reward) => shown[event]?.is_enabled !== want(event).is_enabled || shown[event]?.is_paused !== want(event).is_paused;
+    return Promise.all((Object.keys(rewards) as Reward[]).filter((event) => rewards[event] && changed(event)).map((event) => {
+      const state = shown[event] = want(event);
+      return api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, state, { keepalive }).then(() => true, () => { delete shown[event]; return false; });
     })).then((done) => {
       if (done.every(Boolean)) { retryWait = RETRY.first; return; }
       retryAt = Date.now() + retryWait * 1000;
@@ -192,7 +197,7 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
       const { title, prompt } = REWARDS[event]!;
       // Made hidden, between races: the phase check shows it while a real race runs (#227).
       rewards[event] = (await api('POST', 'channel_points/custom_rewards', { broadcaster_id }, { title, prompt, cost, is_enabled: false }))[0].id;
-      shown[event] = false;
+      shown[event] = { is_enabled: false, is_paused: false };
       localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
     },
   };

@@ -1,5 +1,5 @@
 import type { Snapshot } from '../src/chat/gameLink.js';
-import { CHEER_PRICES, cooldownAfter, MAX_TANKS, PAID_TITLES, type ChatResult, type CheerEvent, type PaidEvent } from '../src/race/race.js';
+import { CHEER_PRICES, cooldownAfter, MAX_TANKS, PAID_TITLES, type ChatResult, type CheerEvent, type PaidEvent, type Reward } from '../src/race/race.js';
 
 /** Milliseconds without a snapshot before the rail draws nothing: the game re-sends every 5 s, so two missed means it's gone. */
 const SILENCE = 10_000;
@@ -12,7 +12,10 @@ const BACKEND_REASONS = ['Game offline', 'No answer', "Twitch didn't answer"];
 
 /** A button the rail can show, by the bare chat command it sends. */
 export type Action = 'rhino' | Personal | 'nuke';
-/** The tiles that share the viewer's cooldown: the five personal interactions and the free Magnetron (#226). */
+/**
+ * The tiles the cooldown ring answers: the five personal interactions and the free Magnetron (#226). The Tesla and the
+ * Magnetron are held to their own global cooldown (#251), the rest to the viewer's.
+ */
 export type Personal = 'shield' | 'v3' | 'boost' | 'missile' | 'tesla' | 'magnetron';
 /** Each button's icon and label, as in the #171 prototype. */
 export const TILES: Record<Action, [icon: string, label: string]> = {
@@ -27,10 +30,11 @@ export interface Reply { action: Action | PaidEvent; result: ChatResult; at: num
 export type PersonalReply = Reply & { action: Personal };
 
 /**
- * The viewer's cooldown: the personal tiles fold into a ring for `left` of `total` ms. `used`: what started it, unknown
- * when a press bounced off a cooldown started in chat.
+ * A cooldown: the tiles it holds fold into a ring for `left` of `total` ms. `used`: what started it, unknown when a press
+ * bounced off a cooldown started elsewhere. `shared`: a reward's global cooldown (#251), which holds that tile alone;
+ * without it, the viewer's own, which holds every personal tile.
  */
-export interface Cooldown { used?: Personal; left: number; total: number }
+export interface Cooldown { used?: Personal; shared?: Reward; left: number; total: number }
 
 /**
  * What the rail (and the phone view) draws. `shared`: the viewer has shared their Twitch identity, so their first press
@@ -72,8 +76,9 @@ export function hear(prev: Heard | undefined, snapshot: Snapshot, at: number): H
  */
 function cooldownRun(reply: PersonalReply | undefined, since: number, now: number): Cooldown | undefined {
   if (!reply || reply.at < since) return;
-  const total = 1000 * cooldownAfter(reply.action, reply.result);
-  return total ? { used: reply.result.ok ? reply.action : undefined, left: reply.at + total - now, total } : undefined;
+  const { action, result } = reply, total = 1000 * cooldownAfter(action, result);
+  const shared = action === 'tesla' || action === 'magnetron' ? { shared: action } : {};
+  return total ? { used: result.ok ? action : undefined, ...shared, left: reply.at + total - now, total } : undefined;
 }
 
 const OWN_TANK: Personal[] = ['shield', 'v3'], RANDOM_TANK: Personal[] = ['boost', 'missile', 'tesla'];
@@ -98,12 +103,13 @@ export function rail(heard: Heard | undefined, viewer: string | null, reply: Rep
     case 'join': return { state: 'join', countdown: s.countdown, field: s.field, max: MAX_TANKS, shared, join: !me, failure: failure(reply, now) };
   }
   // Interactions only work once racing (`chat()` ignores them before); the place shows from the countdown.
-  const on = (a: Action) => s.phase === 'racing' && s.interactions.includes(a);
   const run = s.phase === 'racing' ? cooldownRun(personal, heard!.since, now) : undefined;
   const cooldown = run && run.left > 0 ? run : undefined;
-  return { state: 'race', field: s.field, me, shared, ownTank: me && !me.finished && !cooldown ? OWN_TANK.filter(on) : [],
-    randomTank: cooldown ? [] : RANDOM_TANK.filter(on), nuke: s.phase === 'racing' && s.armed, failure: failure(reply, now),
-    magnetron: !cooldown && s.phase === 'racing' && s.paid.includes('magnetron'),
+  const held = (a: Action) => !!cooldown && (!cooldown.shared || cooldown.shared === a);
+  const on = (a: Action) => s.phase === 'racing' && s.interactions.includes(a) && !held(a);
+  return { state: 'race', field: s.field, me, shared, ownTank: me && !me.finished ? OWN_TANK.filter(on) : [],
+    randomTank: RANDOM_TANK.filter(on), nuke: s.phase === 'racing' && s.armed, failure: failure(reply, now),
+    magnetron: !held('magnetron') && s.phase === 'racing' && s.paid.includes('magnetron'),
     // Bits never wait for the cooldown (#187).
     bits: bitsEnabled && s.phase === 'racing' ? BITS.filter((e) => s.paid.includes(e)) : [],
     ...cooldown && { cooldown }, back: !!run && run.left <= 0 && -run.left < FLASH };

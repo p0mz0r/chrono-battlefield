@@ -121,7 +121,7 @@ An audience interaction a racer fires forward or backward from their own tank in
 _Avoid_: Green shell, missile
 
 **Tesla strike**:
-An audience interaction in which a Tesla tank chronoshifts in beside a random tank still racing, stuns every tank near it after a short visible charge, and chronoshifts out. Set off by a redemption of the game's Tesla reward, or for free from the Twitch extension's button (held to the viewer cooldown); never a chat command. Unlike a paid event it never waits in the event queue.
+An audience interaction in which a Tesla tank chronoshifts in beside a random tank still racing, stuns every tank near it after a short visible charge, and chronoshifts out. Set off by a redemption of the game's Tesla reward, or for free from the Twitch extension's button; never a chat command. Both ways share its global cooldown, and the button is not held to the viewer cooldown. Unlike a paid event it never waits in the event queue.
 _Avoid_: Area strike, nuke, artillery
 
 **Knockback**:
@@ -133,8 +133,12 @@ A glowing patch on the ground that slows every tank driving through it, the more
 _Avoid_: Slow field, poison
 
 **Viewer cooldown**:
-The wait after a viewer uses any audience interaction before they may use another; its length depends on the interaction used.
-_Avoid_: Global cooldown, charges
+The wait after a viewer uses an audience interaction before they may use another; its length depends on the interaction used. The Tesla strike and the Magnetron are held to their global cooldown instead.
+_Avoid_: Charges
+
+**Global cooldown**:
+The wait, shared by every viewer, after a Tesla strike or a Magnetron is accepted, from a redemption or the Twitch extension's button alike, before either way sets off another of the same; each of the two has its own. A redemption during it is refunded and a button press bounces with the seconds left. With Twitch direct the reward is paused on Twitch while it runs. Cleared when a join window opens.
+_Avoid_: Reward cooldown, Twitch's own reward cooldown
 
 **Move**:
 An effect that puts a tank instantly onto another drivable cell, such as being sent back or chronoshifted; the tank drives on from there.
@@ -185,7 +189,7 @@ A paid event that leaves radiation on the ideal line just ahead of the leading t
 _Avoid_: Rad cannon, slow trap
 
 **Magnetron**:
-A paid event set off by a redemption of the game's Magnetron reward, or for free from the Twitch extension's button (held to the viewer cooldown, one waiting per viewer): a Yuri Magnetron appears behind a random tank from the front half of the tanks still racing, an odd count rounded up, holds it in its beam through the build-up, then lets it go into a **Pull**. A target that finishes first is replaced at once; a shielded target, or none with somewhere to land, fizzles it.
+A paid event set off by a redemption of the game's Magnetron reward, or for free from the Twitch extension's button (one waiting per viewer), both held to its global cooldown: a Yuri Magnetron appears behind a random tank from the front half of the tanks still racing, an odd count rounded up, holds it in its beam through the build-up, then lets it go into a **Pull**. A target that finishes first is replaced at once; a shielded target, or none with somewhere to land, fizzles it.
 _Avoid_: Magnet, tractor beam, grab
 
 **Pull**:
@@ -235,7 +239,7 @@ The operator's one login to their Twitch channel, made off stream in setup, whic
 _Avoid_: Token, auth, account link
 
 **Redemption**:
-A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown. The game's two rewards are the Magnetron and the Tesla strike: Twitch direct creates each at the price the operator names when the game first asks; with Streamer.bot the operator makes them by hand. A Tesla redemption is fulfilled when the strike goes off, and refunded with no tank to strike or when the race ends first. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
+A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown, but to its reward's global cooldown: one during it is refunded. The game's two rewards are the Magnetron and the Tesla strike: Twitch direct creates each at the price the operator names when the game first asks; with Streamer.bot the operator makes them by hand. A Tesla redemption is fulfilled when the strike goes off, and refunded with no tank to strike or when the race ends first. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
 _Avoid_: Reward, purchase, chat command
 
 **Settlement**:

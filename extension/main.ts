@@ -30,7 +30,7 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeA
 const tile = (a: Action, back = false) => `<button type="button" class="${a}${back ? ' back' : ''}" data-action="${a}">${TILES[a][0] ? `<i>${TILES[a][0]}</i>` : ''}${TILES[a][1]}</button>`;
 /** `back`: the tiles flash gold as they return from the cooldown ring. */
 const tiles = (actions: Action[], back: boolean) => actions.map((a) => tile(a, back)).join('');
-const caption = (c: Cooldown) => c.used ? [TILES[c.used][1], 'used'] : ['Cooldown'];
+const caption = (c: Cooldown) => c.used ? [TILES[c.used][1], 'used'] : c.shared ? [TILES[c.shared][1], 'cooldown'] : ['Cooldown'];
 const seconds = (c: Cooldown) => Math.ceil(c.left / 1000);
 /** The cooldown ring, closing clockwise: a CSS animation started as far in as the cooldown has run. */
 const ring = (c: Cooldown) => `<div class="cdslot"><div class="ring" style="animation-duration:${c.total}ms;animation-delay:${c.left - c.total}ms">`
@@ -91,7 +91,7 @@ function stack(r: Rail): string {
   const place = me ? `<big style="color:${colour(me.colour)}">P${me.place}</big><span><b>of ${r.field}</b><br>${me.finished ? 'finished' : `${me.progress}%`}</span>`
     : `<big>RACE</big><span><b>on</b><br>${r.field} tanks</span>`;
   return `<div class="place">${place}</div>${fail(r.failure)}`
-    + (cooldown ? `<div class="cooldown">${ring(cooldown)}<p>Boost, Missile, Tesla, Magnetron, Shield and V3 are back when the ring closes.</p></div>` : '')
+    + (cooldown ? `<div class="cooldown">${ring(cooldown)}<p>${cooldown.shared ? `${TILES[cooldown.shared][1]} is back for everyone` : 'Boost, Missile, Tesla, Magnetron, Shield and V3 are back'} when the ring closes.</p></div>` : '')
     + group('Your tank', tiles(ownTank, r.back)) + group('A random tank', tiles([...randomTank, ...r.magnetron ? ['magnetron' as const] : []], r.back))
     + group('Big events', (r.nuke ? tile('nuke') : '') + r.bits.map(bitsTile).join(''))
     + (!r.shared && (r.nuke || randomTank.length || r.magnetron) ? share('Pressing') : '');
