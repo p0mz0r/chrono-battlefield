@@ -5,7 +5,7 @@ import { spotLevel, type Cell } from '../movement/index.js';
 import { courseSlug, FACTORY_SIZE, factoryCentre, finishAreaOf, mapHash, type CourseFile, type LinePoint } from './course.js';
 import { exportCourse } from './courseFile.js';
 import { closestSegment, createHistory, inspectCourse, trialKey, type CourseDraft } from './editorModel.js';
-import { simulateRace, TRIAL_SPEED, WAR_FACTORY, type Race } from './race.js';
+import { running, simulateRace, stopRace, TRIAL_SPEED, WAR_FACTORY, type Race } from './race.js';
 import '../panel.css';
 import './editor.css';
 
@@ -48,7 +48,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     <section><h2>War factories <b class="factory-count"></b></h2><div class="factories list"></div></section>
     <section><h2>Validation</h2><div class="report" role="status" aria-live="polite"></div></section>
     <section><h2>Custom map</h2><div class="row"><input name="map-file" type="file" accept=".map,.yrm,.mpr" aria-label="Custom map file (.map, .yrm, .mpr)"><button name="use-map">Use custom map</button></div></section>
-    </div><footer><div class="row"><button name="undo" disabled aria-keyshortcuts="Control+Z">Undo</button><button name="redo" disabled aria-keyshortcuts="Control+Y">Redo</button><button class="primary" name="save">Save course</button><button name="save-as">Save as…</button><button name="export">Download course file</button><button name="simulate">Simulate race (10 bots)</button><label>Speed <input name="speed" type="range" min="${TRIAL_SPEED.min * 100}" max="${TRIAL_SPEED.max * 100}" step="${TRIAL_SPEED.step * 100}" value="100"> <output>100%</output></label></div><span class="save-reason"></span><span class="saved" role="status"></span></footer></div>`;
+    </div><footer><div class="row"><button name="undo" disabled aria-keyshortcuts="Control+Z">Undo</button><button name="redo" disabled aria-keyshortcuts="Control+Y">Redo</button><button class="primary" name="save">Save course</button><button name="save-as">Save as…</button><button name="export">Download course file</button><button name="simulate">Simulate race (10 bots)</button><button name="stop" disabled aria-keyshortcuts="Escape">Stop race</button><label>Speed <input name="speed" type="range" min="${TRIAL_SPEED.min * 100}" max="${TRIAL_SPEED.max * 100}" step="${TRIAL_SPEED.step * 100}" value="100"> <output>100%</output></label></div><span class="save-reason"></span><span class="saved" role="status"></span></footer></div>`;
   document.body.append(panel);
   const $ = <T extends Element = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
   const input = (name: string) => $<HTMLInputElement>(`[name="${name}"]`);
@@ -83,7 +83,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   window.addEventListener('beforeunload', (event) => { if (!writing && JSON.stringify(file) !== clean) event.preventDefault(); });
   const volumeKeys = volumeControls(sound);
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { mode = 'select'; modes(); return; }
+    if (event.key === 'Escape') { if (running(race)) stopRace(race); else { mode = 'select'; modes(); } return; }
     if (volumeKeys(event)) { event.preventDefault(); return; }
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement);
     // While a trial race is going, C and the digits drive the camera; nobody edits the course mid-race.
@@ -296,8 +296,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       finish: file.finish ? 'Click a cell to move the finish.' : 'Click a cell to place the finish.',
       bridge: 'Click a bridge to add it to the bridges in play.',
       factory: `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
-    }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools'
-      : director.on() ? 'C leaves Director · 1–0 follow a place' : 'C Director · 1–0 follow a place · wheel zooms · middle drag pans'} · Esc selects · M mute · − + volume.`;
+    }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools · Esc selects'
+      : `${director.on() ? 'C leaves Director · 1–0 follow a place' : 'C Director · 1–0 follow a place · wheel zooms · middle drag pans'} · Esc stops the trial race`} · M mute · − + volume.`;
   };
   // The selected tool and what a click on the battlefield does with it.
   const modes = () => {
@@ -334,6 +334,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   input('save').onclick = () => save();
   // Races the draft as it stands, unsaved; the HUD shows standings and results.
   input('simulate').onclick = () => { const { course } = inspectCourse(file, bytes, grid); if (course) simulateRace(race, course); };
+  input('stop').onclick = () => stopRace(race);
+  app.ticker.add(() => { input('stop').disabled = !running(race); });
   input('speed').oninput = () => { $('footer output').textContent = `${Math.round(speed(Number(input('speed').value) / 100 - speed(0)) * 100)}%`; };
   // One file to hand an operator (ADR 0007); its custom map travels inside.
   input('export').onclick = () => {

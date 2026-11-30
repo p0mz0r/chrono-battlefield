@@ -1,7 +1,7 @@
 import { readInstall } from '../install/read.js';
 import type { CourseFile } from './course.js';
 import { markRemoved, readCourseFile, removeImported, saveImported, type ImportedCourse } from './courseFile.js';
-import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, simulateRace, startNow, TRIAL_SPEED, type Race } from './race.js';
+import { BIG_EVENTS, CHAOS, endRace, openJoinWindow, running, simulateRace, startNow, TRIAL_SPEED, type Race } from './race.js';
 import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CameraMode } from './view.js';
 import type { RaceForms } from '../install/wizard.js';
@@ -219,8 +219,8 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     if (action === 'setup' && ['idle', 'results', 'cancelled'].includes(race.phase)) { root.hidden = false; showCourses(false); prompt.textContent = ''; }
     else if (action === 'start' && race.phase === 'join') startNow(race);
     else if (action === 'start') start();
-    else if (action === 'pause' && ['join', 'countdown', 'racing'].includes(race.phase)) race.paused = !race.paused;
-    else if (action === 'end' && ['join', 'countdown', 'racing'].includes(race.phase)) {
+    else if (action === 'pause' && running(race)) race.paused = !race.paused;
+    else if (action === 'end' && running(race)) {
       if (now < endPromptUntil) { endRace(race); endPromptUntil = 0; prompt.textContent = ''; }
       else { endPromptUntil = now + 3000; prompt.textContent = 'Press E again to end race'; setTimeout(() => { if (performance.now() >= endPromptUntil) prompt.textContent = ''; }, 3000); }
     } else if (action === 'camera') { choices.camera = choices.camera === 'overview' ? 'director' : 'overview'; switchCamera(choices.camera); save(); }

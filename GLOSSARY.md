@@ -354,5 +354,5 @@ The step-by-step wizard, outside races, that takes the operator from first start
 _Avoid_: Install setup, settings, config, options
 
 **Trial race**:
-A race of bots alone, started from setup (or the course editor), for the operator to try the camera, keys and OBS capture. Chat can't reach it and it spends no reward or cheer: a redemption is refunded and a cheer waits for the next race. The Twitch extension draws nothing during it. The stream marks it as a trial. The operator can run it at 100–300% speed; it comes out the same at any speed, and a live race always runs at 100%.
+A race of bots alone, started from setup (or the course editor), for the operator to try the camera, keys and OBS capture. Chat can't reach it and it spends no reward or cheer: a redemption is refunded and a cheer waits for the next race. The Twitch extension draws nothing during it. The stream marks it as a trial. The operator can run it at 100–300% speed; it comes out the same at any speed, and a live race always runs at 100%. In the course editor, Stop race ends it at once with no results and clears it off the battlefield.
 _Avoid_: Test race, practice, simulation
