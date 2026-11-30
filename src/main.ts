@@ -511,13 +511,15 @@ async function main() {
     missiles.clear();
     beams.clear();
     fxUsed = 0;
+    // Rockets are a few pixels at true size once the camera zooms out, so they keep twice their full-zoom size on screen.
+    const rocketScale = Math.max(1, 2 / world.scale.x);
     for (const m of race.missiles) {
       const t = m.target.tank!, tx = t.x / LEPTONS_PER_CELL, ty = t.y / LEPTONS_PER_CELL;
       const flight = Math.min((race.frame + a - m.launched) / (m.arrives - m.launched), 1);
       const x = m.x + (tx - m.x) * flight;
       const y = m.y + (ty - m.y) * flight;
       const p = toScreen(x, y, tankLevel(tx, ty, t.cell));
-      put(missileTex[frameOf(tx - m.x, ty - m.y)]!, p.x, p.y - 20 * Math.sin(flight * Math.PI));
+      put(missileTex[frameOf(tx - m.x, ty - m.y)]!, p.x, p.y - 20 * Math.sin(flight * Math.PI)).scale.set(rocketScale);
     }
     // The nuke falls on its target under the siren, then its mushroom cloud rises where it landed.
     if (playing?.event === 'nuke') {
@@ -591,7 +593,7 @@ async function main() {
       const x = r.x + r.dx * V3_STEP * a, y = r.y + r.dy * V3_STEP * a;
       const lx = Math.min(Math.max(Math.floor(x), 0), grid.width - 1), ly = Math.min(Math.max(Math.floor(y), 0), grid.height - 1);
       const p = toScreen(x, y, level(lx, ly));
-      put(v3Tex[frameOf(r.dx, r.dy)]!, p.x, p.y - 12);
+      put(v3Tex[frameOf(r.dx, r.dy)]!, p.x, p.y - 12).scale.set(rocketScale);
     }
     // A Chronosphere warps each tank out of the cell the tank left and in at the cell it landed on.
     for (const r of race.racers) {

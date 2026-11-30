@@ -6,6 +6,8 @@ release page show these sections.
 
 ## Unreleased
 
+- **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
+
 ## 0.2.0
 
 - **Updates:** `rhino-race.exe` offers a newer release as it starts, says what's new in it, and updates itself with your setup kept. Coming from 0.1.0, download this release by hand once.
