@@ -376,6 +376,13 @@ async function main() {
   /** Overview's frame once the operator pans or zooms it; `C` or a new join window drops it back to the whole course. */
   let manualFrame: { scale: number; x: number; y: number } | undefined;
   let lastPhase = race.phase;
+  /** The editor's own frame while Director holds the camera in its trial race (#244); put back when Director lets go. */
+  let editorFrame: { scale: number; x: number; y: number } | undefined;
+  const leaveDirector = () => {
+    if (!editorFrame) return;
+    world.scale.set(editorFrame.scale); world.position.set(editorFrame.x, editorFrame.y);
+    editorFrame = shot = undefined; cameraMode = 'overview';
+  };
 
   // Fixed-step simulation, drawn interpolated. A trial race runs at the operator's speed; dev's `?fast` speeds a live one.
   const fast = import.meta.env.DEV ? Number(params.get('fast')) || 1 : 1;
@@ -397,7 +404,8 @@ async function main() {
     }
     if (race.phase === 'join' && lastPhase !== 'join') manualFrame = undefined;
     lastPhase = race.phase;
-    if (!edit) { // the camera, before anything is placed: labels counter-scale against it
+    if (!['countdown', 'racing'].includes(race.phase)) leaveDirector(); // the trial race is over
+    if (!edit || editorFrame) { // the camera, before anything is placed: labels counter-scale against it
     shot = cameraMode === 'director' && race.phase === 'racing' ? directorShot(race, shot) : undefined;
     const scale = zoom || (cameraMode === 'director' && race.phase === 'racing' ? Math.max(1.8, overviewScale() * 2.5) : overviewScale());
     // `?zoom` without `?cell` follows the leading unfinished tank.
@@ -665,7 +673,14 @@ async function main() {
 
   const loadMs = Math.round(performance.now() - started);
   document.body.dataset.load = `${loadMs},${cached ? 'cached' : 'imported'}`;
-  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; }, sounds, speed);
+  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; }, sounds, speed, {
+    key: (key) => {
+      if (key === 'camera' && editorFrame) return leaveDirector();
+      if (!editorFrame) { editorFrame = { scale: world.scale.x, x: world.position.x, y: world.position.y }; cameraMode = 'director'; }
+      if (key !== 'camera' && race.phase === 'racing') shot = placeShot(race, key) ?? shot;
+    },
+    on: () => !!editorFrame,
+  });
   else {
     lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
       (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed));
