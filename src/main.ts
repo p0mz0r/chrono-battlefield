@@ -513,12 +513,12 @@ async function main() {
     fxUsed = 0;
     // Rockets are a few pixels at true size once the camera zooms out, so they keep their full-zoom size on screen.
     const rocketScale = Math.max(1, 1 / world.scale.x);
-    // A missile skims in at V3 height, through its target and on until it is gone; it is launched heading down-right.
+    // A missile skims in at V3 height, through its target and on until it is gone.
     for (const m of race.missiles) {
-      const moving = m.dx || m.dy, x = m.x + m.dx * a, y = m.y + m.dy * a;
+      const x = m.x + m.dx * a, y = m.y + m.dy * a;
       const lx = Math.min(Math.max(Math.floor(x), 0), grid.width - 1), ly = Math.min(Math.max(Math.floor(y), 0), grid.height - 1);
       const p = toScreen(x, y, level(lx, ly));
-      put(missileTex[frameOf(moving ? m.dx : 1, moving ? m.dy : 1)]!, p.x, p.y - 12).scale.set(rocketScale);
+      put(missileTex[frameOf(m.dx, m.dy)]!, p.x, p.y - 12).scale.set(rocketScale);
     }
     // The nuke falls on its target under the siren, then its mushroom cloud rises where it landed.
     if (playing?.event === 'nuke') {

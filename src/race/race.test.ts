@@ -366,8 +366,7 @@ describe('audience interactions', () => {
     expect(race.feed).toEqual(['Vera ▸ boost ▸ Kane', 'Kara ▸ shield ▸ Kara', 'Xan ▸ missile ▸ Bot2', 'Zed: unknown name']);
     expect(say(race, 'y', '!missile Kara', 'Yan').ok).toBe(true);
     ticks(race, Math.round(1.5 * TICK_HZ));
-    // Kane, parked in its way, is hit; Kara's shield spares Kara, and the missile flies on.
-    expect(race.feed).toContain('Yan ▸ missile ▸ Kane');
+    // Kara's shield spares Kara, and the missile flies on.
     expect(race.feed.join()).not.toContain('missile ▸ Kara');
     expect(race.racers.find((r) => r.name === 'Kara')!.stunUntil).toBe(0);
     expect(race.missiles).toHaveLength(1);
@@ -391,10 +390,11 @@ describe('audience interactions', () => {
     const race = racing();
     for (const r of race.racers) { r.botNext = Infinity; r.tank!.stunnedUntil = 1000; }
     const [kane, before, after, aside, shielded] = race.racers as [Racer, Racer, Racer, Racer, Racer];
-    // It comes in from 6 cells up-left of Kane and flies on the same way.
+    // Kane faces down-right (+x +y): the missile comes from 6 cells behind it and flies on the same way.
     for (const [r, x, y] of [[kane, 12, 14], [before, 9, 11], [after, 15, 17], [aside, 12, 10], [shielded, 2, 18]] as const) {
       r.tank!.x = (x + 0.5) * 256; r.tank!.y = (y + 0.5) * 256;
       r.tank!.cell = { x, y, deck: false };
+      r.tank!.facing = 24576;
     }
     expect(say(race, 'y', '!missile Kane', 'Yan').ok).toBe(true);
     ticks(race, 2 * TICK_HZ);

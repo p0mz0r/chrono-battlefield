@@ -7,7 +7,7 @@ import { repairBridge, toggleBridge, type BridgeGrid } from './bridge.js';
 /** Field limits (#6). */
 export const MAX_TANKS = 10;
 const BOT_FILL = 8;
-/** Cells a homing missile flies on past its target before it is gone. */
+/** Cells a homing missile flies on past its target before it is gone; it starts 6 behind the target. */
 const MISSILE_FLY_ON = 12;
 /** Waypoint reach radius in cells (rulesmd `CloseEnough=2.25`). */
 export const REACH = 2.25;
@@ -463,7 +463,13 @@ export function chat(race: Race, line: ChatLine): ChatResult {
     const back = words[1] === 'back' || (!words[1] && standings(race).find((s) => s.finishTime === undefined)?.name === target.name);
     launchV3(race, target, back);
   } else if (verb === 'tesla') { race.teslas.push({ by: line.name, target, named, x: target.tank!.x / 256, y: target.tank!.y / 256, arrives: race.frame + 2 * TICK_HZ }); race.sounds.push('teslaCharge'); }
-  else if (verb === 'missile') { race.missiles.push({ by: line.name, target, named, arrives: race.frame + Math.round(1.5 * TICK_HZ), x: target.tank!.x / 256 - 6, y: target.tank!.y / 256 - 6, dx: 0, dy: 0, struck: [], left: MISSILE_FLY_ON }); race.sounds.push('missileLaunch'); }
+  else if (verb === 'missile') {
+    // From 6 cells behind the target, the way it is facing, so it flies along the track through whoever is there.
+    const facing = target.tank!.facing * 2 * Math.PI / 65536, ux = Math.sin(facing), uy = -Math.cos(facing), ticks = Math.round(1.5 * TICK_HZ);
+    race.missiles.push({ by: line.name, target, named, arrives: race.frame + ticks, x: target.tank!.x / 256 - 6 * ux, y: target.tank!.y / 256 - 6 * uy,
+      dx: 6 * ux / ticks, dy: 6 * uy / ticks, struck: [], left: MISSILE_FLY_ON });
+    race.sounds.push('missileLaunch');
+  }
   addHype(race, HYPE.command);
   return { ok: true, reason: `${verb} ${target.name}` };
 }
