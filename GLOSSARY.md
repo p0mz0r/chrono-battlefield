@@ -93,7 +93,7 @@ A short, visible spell after a stun ends during which no stun can hit the tank a
 _Avoid_: Shield, invulnerability
 
 **Drone immunity**:
-30 s after a terror drone lets go of a tank during which no war factory sends one at it again; a shield that blocked a drone on its way gives none.
+30 s after a terror drone or giant squid lets go of a tank during which no war factory sends one at it again; a shield that blocked a drone on its way gives none.
 _Avoid_: Stun immunity, cooldown
 
 **War factory**:
@@ -103,6 +103,14 @@ _Avoid_: Spawner, factory hazard
 **Terror drone**:
 A small robot from a war factory that drives over the ground, faster than a tank and round anything a tank can't cross, to a random tank in range that has no drone immunity or shield, latches on, and rattles it along at a fifth of its speed for 5 s, on top of boost, radiation and a stun; it never stops or destroys the tank. A shield raised with one on makes it let go at once. A tank swapped by the Chronosphere hands it to the tank that takes its place.
 _Avoid_: Spider, parasite
+
+**Naval shipyard**:
+A war factory's counterpart on a naval course: a Soviet naval shipyard the course maker places on the water beside the course, part of the course file; ships sail round it. While a ship still racing is within its range, it sends out a giant squid as often as a war factory sends a drone.
+_Avoid_: War factory, shipyard drone base
+
+**Giant squid**:
+A terror drone's counterpart on a naval course: it swims from a naval shipyard to a random ship in range that has no drone immunity or shield, grabs it, and holds it still, shaking, for as long as a terror drone's slowing would cost; it never destroys the ship. Every other terror drone rule holds for it.
+_Avoid_: Kraken, octopus, terror drone
 
 **Target protection**:
 A short, visible spell after a harmful audience interaction aimed at a tank by name lands, during which nobody can name that tank as a target; it can still be hit at random or by accident.
@@ -125,7 +133,7 @@ An audience interaction a racer fires forward or backward from their own tank in
 _Avoid_: Green shell, missile
 
 **Tesla strike**:
-An audience interaction in which a Tesla tank chronoshifts in beside a random tank still racing, stuns every tank near it after a short visible charge, and chronoshifts out. Set off by a redemption of the game's Tesla reward, or for free from the Twitch extension's button (held to the viewer cooldown); never a chat command. Unlike a paid event it never waits in the event queue.
+An audience interaction in which a Tesla tank chronoshifts in beside a random tank still racing, stuns every tank near it after a short visible charge, and chronoshifts out; on a naval course it lands on the water and sinks instead of shifting out. Set off by a redemption of the game's Tesla reward, or for free from the Twitch extension's button (held to the viewer cooldown); never a chat command. Unlike a paid event it never waits in the event queue.
 _Avoid_: Area strike, nuke, artillery
 
 **Knockback**:
@@ -185,11 +193,11 @@ A paid event: an airship appears over the course a few cells ahead of the leadin
 _Avoid_: Zeppelin, blimp, airstrike
 
 **Desolator**:
-A paid event that leaves radiation on the ideal line just ahead of the leading tank for about 15 s.
+A paid event that leaves radiation on the ideal line just ahead of the leading tank for about 15 s. On a naval course the Desolator drops onto the water, leaves its radiation and sinks.
 _Avoid_: Rad cannon, slow trap
 
 **Magnetron**:
-A paid event set off by a redemption of the game's Magnetron reward, or for free from the Twitch extension's button (held to the viewer cooldown, one waiting per viewer): a Yuri Magnetron appears behind a random tank from the front half of the tanks still racing, an odd count rounded up, holds it in its beam through the build-up, then lets it go into a **Pull**. A target that finishes first is replaced at once; a shielded target, or none with somewhere to land, fizzles it.
+A paid event set off by a redemption of the game's Magnetron reward, or for free from the Twitch extension's button (held to the viewer cooldown, one waiting per viewer): a Yuri Magnetron appears behind (on a naval course: on the land nearest that spot) a random tank from the front half of the tanks still racing, an odd count rounded up, holds it in its beam through the build-up, then lets it go into a **Pull**. A target that finishes first is replaced at once; a shielded target, or none with somewhere to land, fizzles it.
 _Avoid_: Magnet, tractor beam, grab
 
 **Pull**:
