@@ -41,3 +41,5 @@
 #course-editor .saved { flex: 1 1 100%; color: var(--dim); font-size: 14px; }
 #course-editor .save-reason { flex: 1 1 100%; color: #ffc9c9; font-size: 13px; }
 #course-editor .saved:empty { display: none; }
+/* Volume indicator (src/audio.ts) beside the rail, over the battlefield rather than the panel. */
+body #volume { right: 474px; }
