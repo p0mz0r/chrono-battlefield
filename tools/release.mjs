@@ -11,7 +11,9 @@ import { crc32, deflateRawSync } from 'node:zlib';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 writeFileSync('dist/README.txt', readFileSync('dist/README.txt', 'utf8').replace(/^RHINO RACE\r?\n=+\r?\n/, (title) => `${title}Version ${version}\r\n`));
-const courses = readdirSync('courses').filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join('courses', f), 'utf8')));
+// Bundled courses and release courses (an export file carries its course in `course`) on custom maps are credited alike.
+const courses = ['courses', 'release-courses'].filter((dir) => existsSync(dir)).flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.json'))
+  .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8'))).map((data) => data.format === 'rhino-course' ? data.course : data));
 const credits = courses.filter((c) => c.source === 'shipped').map((c) => `  ${c.map}, by ${c.author}: ${c.link} (course "${c.name}")`);
 if (credits.length) writeFileSync('dist/README.txt', readFileSync('dist/README.txt', 'utf8') + `\n\nCUSTOM MAPS\n-----------\n\n${credits.join('\n')}\n`);
 
