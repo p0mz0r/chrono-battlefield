@@ -7,6 +7,7 @@ release page show these sections.
 ## Unreleased
 
 - **Courses:** 10 new courses in race setup, from short sprints to courses of several laps, with forks, war factories and bridges to destroy, on Westwood's maps and on five custom maps that come with their courses.
+- **Tesla strike and Magnetron:** each now has a 30 s cooldown shared by the whole chat, started by a redemption or the Twitch extension's button alike. A redemption during it is refunded, and the extension's button shows the seconds left; with Twitch direct the reward is greyed out on Twitch until it ends. The extension's Tesla and Magnetron buttons no longer put the viewer on cooldown for their other interactions.
 - **Tesla strike:** now a channel-point reward instead of the free `!tesla` command, which chat can no longer type. A redemption strikes a random tank still racing, and is refunded if the strike can't go off. Between races the game asks its price (250 offered): Twitch direct creates it at that price, with Streamer.bot you make it by hand. It shows as `Channel points: Tesla` on the command list and under Channel points on the command board, and the Tesla switch in race setup turns it on or off. The Twitch extension's Tesla button still works.
 - **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
 - **!missile:** the missile now comes from behind its target along the track and stuns every tank in its way, on the way to its target and as it flies on past it; a shield spares only its own tank.
