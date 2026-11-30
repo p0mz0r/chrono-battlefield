@@ -4,7 +4,7 @@ import type { CellGrid } from '../battlefield/grid.js';
 import { spotLevel, type Cell } from '../movement/index.js';
 import { courseSlug, FACTORY_SIZE, factoryCentre, finishAreaOf, mapHash, type CourseFile, type LinePoint } from './course.js';
 import { exportCourse } from './courseFile.js';
-import { closestSegment, createHistory, inspectCourse, type CourseDraft } from './editorModel.js';
+import { closestSegment, createHistory, inspectCourse, trialKey, type CourseDraft } from './editorModel.js';
 import { running, simulateRace, stopRace, TRIAL_SPEED, WAR_FACTORY, type Race } from './race.js';
 import '../panel.css';
 import './editor.css';
@@ -13,7 +13,7 @@ import './editor.css';
 // `origin` is the course's own file name (`courses/<origin>.json`), empty for a new course.
 export function mountEditor(app: Application, world: Container, grid: CellGrid, bytes: Uint8Array, original: CourseFile,
   toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[]) => void,
-  sound: VolumeControl, speed: (step: number) => number): void {
+  sound: VolumeControl, speed: (step: number) => number, director: { key: (key: 'camera' | number) => void; on: () => boolean }): void {
   const fresh = !origin;
   const file: CourseDraft = structuredClone(original);
   file.forks ??= [];
@@ -85,8 +85,11 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { if (running(race)) stopRace(race); else { mode = 'select'; modes(); } return; }
     if (volumeKeys(event)) { event.preventDefault(); return; }
-    const tool = !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) &&
-      panel.querySelector<HTMLButtonElement>(`[data-key="${event.key}"]`);
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement);
+    // While a trial race is going, C and the digits drive the camera; nobody edits the course mid-race.
+    const camera = plain ? trialKey(race, event.key) : undefined;
+    if (camera !== undefined) { event.preventDefault(); if (!event.repeat) director.key(camera); return; }
+    const tool = plain && panel.querySelector<HTMLButtonElement>(`[data-key="${event.key}"]`);
     if (tool) { event.preventDefault(); tool.click(); return; }
     if (!(event.ctrlKey || event.metaKey) || !['z', 'y'].includes(event.key.toLowerCase()) ||
       event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
@@ -293,7 +296,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       finish: file.finish ? 'Click a cell to move the finish.' : 'Click a cell to place the finish.',
       bridge: 'Click a bridge to add it to the bridges in play.',
       factory: `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
-    }[mode]} Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools · Esc selects or stops a trial race · M mute · − + volume.`;
+    }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools · Esc selects'
+      : `${director.on() ? 'C leaves Director · 1–0 follow a place' : 'C Director · 1–0 follow a place · wheel zooms · middle drag pans'} · Esc stops the trial race`} · M mute · − + volume.`;
   };
   // The selected tool and what a click on the battlefield does with it.
   const modes = () => {
@@ -431,6 +435,7 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
   const canvas = app.canvas;
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
+    if (director.on()) return; // Director holds the camera
     if (event.shiftKey) { world.position.set(world.x - event.deltaX, world.y - event.deltaY); return; }
     const before = world.toLocal(new Point(event.clientX, event.clientY));
     world.scale.set(Math.max(0.15, Math.min(4, world.scale.x * (event.deltaY < 0 ? 1.2 : 1 / 1.2))));
@@ -439,6 +444,7 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
     refresh();
   }, { passive: false });
   canvas.addEventListener('pointerdown', (event) => {
+    if (event.button === 1 && director.on()) return;
     if (event.button === 1) { pan = { x: event.clientX, y: event.clientY, wx: world.x, wy: world.y }; canvas.setPointerCapture(event.pointerId); return; }
     if (event.button !== 0) return;
     const local = world.toLocal(new Point(event.clientX, event.clientY));
@@ -472,6 +478,12 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
     const p = at(event);
     if (!p) return;
     place(p, world.toLocal(new Point(event.clientX, event.clientY)));
+  });
+  // The key hints follow a trial race starting and ending, and the camera switching.
+  let hinted = '';
+  app.ticker.add(() => {
+    const now = `${trialKey(race, 'c')}${director.on()}`;
+    if (now !== hinted) { hinted = now; refresh(); }
   });
   modes();
 }

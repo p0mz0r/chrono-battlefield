@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { CellGrid } from '../battlefield/grid.js';
 import { mapHash, type CourseFile } from './course.js';
-import { closestSegment, createHistory, freeMapName, inspectCourse, mapUpload, type CourseDraft } from './editorModel.js';
+import { closestSegment, createHistory, freeMapName, inspectCourse, mapUpload, trialKey, type CourseDraft } from './editorModel.js';
 
 const bytes = new TextEncoder().encode('map');
 const grid: CellGrid = {
@@ -147,4 +147,17 @@ it('inserts a route waypoint between the closest two existing points', () => {
   expect(closestSegment(path, { x: 1, y: 4 })).toBe(0);
   expect(closestSegment(path, { x: 5, y: 9 })).toBe(1);
   expect(closestSegment(path, { x: 9, y: 4 })).toBe(2);
+});
+
+it('gives C and the digits to the camera while a trial race is going, and the digits back to the tools otherwise', () => {
+  const going = { trial: true, phase: 'racing' } as const;
+  expect(trialKey(going, 'c')).toBe('camera');
+  expect(trialKey(going, 'C')).toBe('camera');
+  expect(trialKey(going, '5')).toBe(4); // 5th place
+  expect(trialKey(going, '0')).toBe(9); // 10th
+  expect(trialKey({ trial: true, phase: 'countdown' }, '1')).toBe(0);
+  expect(trialKey(going, 'x')).toBeUndefined();
+  expect(trialKey({ trial: true, phase: 'results' }, '1')).toBeUndefined();
+  expect(trialKey({ trial: true, phase: 'results' }, 'c')).toBeUndefined();
+  expect(trialKey({ trial: false, phase: 'racing' }, '1')).toBeUndefined();
 });

@@ -1,6 +1,7 @@
 import type { CellGrid } from '../battlefield/grid.js';
 import { drivable, findRoute, STEPS } from '../movement/index.js';
 import { FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './course.js';
+import type { Race } from './race.js';
 
 /** The editor's working copy: a new course has no finish until the course maker places one. */
 export type CourseDraft = Omit<CourseFile, 'finish'> & { finish?: CourseFile['finish'] };
@@ -198,4 +199,14 @@ export function freeMapName(name: string, taken: (name: string) => boolean): str
     const next = `${name.slice(0, dot)}-${n}${name.slice(dot)}`;
     if (!taken(next)) return next;
   }
+}
+
+/**
+ * What a key does to the camera while a trial race is going (#244): `C` toggles Director, a digit follows that place
+ * (1 first … 9 ninth, 0 tenth). Undefined otherwise, so the digits pick tools again once the race is over.
+ */
+export function trialKey(race: Pick<Race, 'trial' | 'phase'>, key: string): 'camera' | number | undefined {
+  if (!race.trial || !['countdown', 'racing'].includes(race.phase)) return undefined;
+  if (key.toLowerCase() === 'c') return 'camera';
+  return /^[0-9]$/.test(key) ? (Number(key) + 9) % 10 : undefined;
 }
