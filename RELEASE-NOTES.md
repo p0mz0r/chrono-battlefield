@@ -6,6 +6,9 @@ release page show these sections.
 
 ## Unreleased
 
+- **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
+- **!missile:** the missile now comes from behind its target along the track and stuns every tank in its way, on the way to its target and as it flies on past it; a shield spares only its own tank.
+
 ## 0.2.1
 
 - **Logo:** the game starts on a splash with the Rhino Race logo and a progress line, which fades into the battlefield once it is drawn; startup errors show on it too. On stream, the logo sits at the top centre (a big-event banner takes its place while it plays), and its icon leads the standings, big-event banners and results.

@@ -113,7 +113,7 @@ An audience interaction a racer uses on their own tank, blocking every harmful a
 _Avoid_: Iron Curtain, protection, invulnerability
 
 **Homing missile**:
-An audience interaction aimed at one tank by name or at random that flies to it and stuns it; only a shield stops it.
+An audience interaction aimed at one tank by name or at random that flies to it and stuns it, stunning any other tank in its way there or as it flies on past; a shield spares the tank it is on, and the missile flies on.
 _Avoid_: Red shell, rocket
 
 **V3 rocket**:

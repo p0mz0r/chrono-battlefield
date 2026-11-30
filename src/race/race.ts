@@ -7,6 +7,8 @@ import { repairBridge, toggleBridge, type BridgeGrid } from './bridge.js';
 /** Field limits (#6). */
 export const MAX_TANKS = 10;
 const BOT_FILL = 8;
+/** Cells a homing missile flies on past its target before it is gone; it starts 6 behind the target. */
+const MISSILE_FLY_ON = 12;
 /** Waypoint reach radius in cells (rulesmd `CloseEnough=2.25`). */
 export const REACH = 2.25;
 const COMMANDS = {
@@ -261,7 +263,11 @@ export interface Race {
   feed: string[];
   feedUntil: Map<string, number>;
   sounds: string[];
-  missiles: { by: string; target: Racer; named: boolean; launched: number; arrives: number; x: number; y: number }[];
+  /**
+   * Homing missiles in cells, moving `dx`/`dy` a tick: each homes on `target` to reach it on frame `arrives`, then flies
+   * on `left` more cells at that speed.
+   */
+  missiles: { by: string; target: Racer | undefined; named: boolean; arrives: number; x: number; y: number; dx: number; dy: number; struck: Racer[]; left: number }[];
   lastHit: Racer | undefined;
   /** Who set off the interaction behind `lastHit`. */
   lastHitBy: string | undefined;
@@ -457,7 +463,13 @@ export function chat(race: Race, line: ChatLine): ChatResult {
     const back = words[1] === 'back' || (!words[1] && standings(race).find((s) => s.finishTime === undefined)?.name === target.name);
     launchV3(race, target, back);
   } else if (verb === 'tesla') { race.teslas.push({ by: line.name, target, named, x: target.tank!.x / 256, y: target.tank!.y / 256, arrives: race.frame + 2 * TICK_HZ }); race.sounds.push('teslaCharge'); }
-  else if (verb === 'missile') { race.missiles.push({ by: line.name, target, named, launched: race.frame, arrives: race.frame + Math.round(1.5 * TICK_HZ), x: target.tank!.x / 256 - 6, y: target.tank!.y / 256 - 6 }); race.sounds.push('missileLaunch'); }
+  else if (verb === 'missile') {
+    // From 6 cells behind the target, the way it is facing, so it flies along the track through whoever is there.
+    const facing = target.tank!.facing * 2 * Math.PI / 65536, ux = Math.sin(facing), uy = -Math.cos(facing), ticks = Math.round(1.5 * TICK_HZ);
+    race.missiles.push({ by: line.name, target, named, arrives: race.frame + ticks, x: target.tank!.x / 256 - 6 * ux, y: target.tank!.y / 256 - 6 * uy,
+      dx: 6 * ux / ticks, dy: 6 * uy / ticks, struck: [], left: MISSILE_FLY_ON });
+    race.sounds.push('missileLaunch');
+  }
   addHype(race, HYPE.command);
   return { ok: true, reason: `${verb} ${target.name}` };
 }
@@ -996,12 +1008,29 @@ function drive(race: Race) {
   for (const r of race.racers) if (r.tank) r.tank.speedFactor = (r.boostUntil > race.frame ? 1.5 : 1) * irradiated(race, r) * (r.dronedUntil > race.frame ? WAR_FACTORY.speed : 1);
   if (race.chaos.has('warFactory')) warFactories(race);
   race.drones = race.drones.filter((d) => driveDrone(race, d));
+  // A missile homes on its target, stuns every tank in its way there and beyond, then flies off; a shield spares only
+  // the tank it is on.
   for (let i = race.missiles.length - 1; i >= 0; i--) {
-    const missile = race.missiles[i]!;
-    if (missile.arrives > race.frame) continue;
-    race.missiles.splice(i, 1);
-    race.sounds.push('missileImpact');
-    hit(race, missile.target, 'missile', missile.named, missile.by);
+    const m = race.missiles[i]!, px = m.x, py = m.y;
+    if (m.target?.finishedAt !== undefined) m.target = undefined;
+    const ticksLeft = Math.max(1, m.arrives - race.frame);
+    if (m.target) Object.assign(m, { dx: (m.target.tank!.x / 256 - px) / ticksLeft, dy: (m.target.tank!.y / 256 - py) / ticksLeft });
+    const step = Math.hypot(m.dx, m.dy), ux = m.dx / (step || 1), uy = m.dy / (step || 1);
+    if (!m.target) m.left -= step;
+    m.x += m.dx; m.y += m.dy;
+    const inWay = race.racers.filter((r) => !m.struck.includes(r) && r.finishedAt === undefined && r.tank)
+      .map((r) => {
+        const x = r.tank!.x / 256 - px, y = r.tank!.y / 256 - py;
+        return { r, along: x * ux + y * uy, aside: Math.abs(x * uy - y * ux) };
+      }).filter(({ r, along, aside }) => (r === m.target && ticksLeft === 1) || (along >= 0 && along <= step && aside <= 0.55))
+      .sort((a, b) => a.along - b.along);
+    for (const { r } of inWay) {
+      m.struck.push(r);
+      race.sounds.push('missileImpact');
+      hit(race, r, 'missile', m.named && r === m.target, m.by);
+      if (r === m.target) m.target = undefined;
+    }
+    if (!m.target && m.left <= 0) race.missiles.splice(i, 1);
   }
   for (let i = race.v3s.length - 1; i >= 0; i--) {
     const v3 = race.v3s[i]!, px = v3.x, py = v3.y;
