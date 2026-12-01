@@ -17,7 +17,7 @@ import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from '
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
-import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
+import { bridgeLabels, mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
 import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
 import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
@@ -219,8 +219,8 @@ async function main() {
   // shadows the silhouette's depth test, and a deck layer, if either shows on stream.
   const shadows = new Container();
   world.addChild(shadows, targetRing, things);
-  const bridgeEffects = course.file.bridges.map(([x, y]) => {
-    const id = grid.bridge[y * grid.width + x]!, bridge = grid.bridges[id]!;
+  const bridgeEffects = bridgeLabels(course.file.bridges, battlefield, toScreen).map(({ id, text, x, y }) => {
+    const bridge = grid.bridges[id]!;
     const flash = new Graphics();
     for (const i of bridge.cells) {
       const cx = i % grid.width, cy = (i - cx) / grid.width;
@@ -230,7 +230,10 @@ async function main() {
     }
     flash.visible = false;
     world.addChild(flash);
-    return { id, flash, destroyed: !!bridge.destroyed, changedAt: -Infinity };
+    const label = new Text({ text, style: { fill: 0xff9a2e, fontSize: 20, fontWeight: '800', fontFamily: 'Segoe UI, sans-serif', stroke: { color: 0x080b10, width: 5 } } });
+    label.anchor.set(0, 0.5);
+    world.addChild(label);
+    return { id, flash, label, x, y, destroyed: !!bridge.destroyed, changedAt: -Infinity };
   });
   // Interaction art over the battlefield: rockets, Tesla tanks, their effects.
   // ponytail: drawn above every object, not depth-sorted; #45 does proper sorting.
@@ -500,6 +503,9 @@ async function main() {
       tag.scale.set(1 / world.scale.x);
     }
     for (const effect of bridgeEffects) {
+      effect.label.visible = !edit;
+      effect.label.scale.set(1 / world.scale.x);
+      effect.label.position.set(effect.x + 16 / world.scale.x, effect.y);
       const destroyed = !!grid.bridges[effect.id]!.destroyed;
       if (destroyed !== effect.destroyed) {
         effect.destroyed = destroyed;

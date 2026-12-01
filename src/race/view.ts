@@ -1,9 +1,25 @@
 import logo from '../../docs/brand/final/logo-dark.png';
 import mark from '../../docs/brand/final/mark.png';
+import type { CellGrid } from '../battlefield/grid.js';
+import type { PlacedObject } from '../battlefield/objects.js';
+import type { CourseFile } from './course.js';
 import { currentLap, type Shot } from './camera.js';
 import { armed, BIG_EVENTS, commandList, eventChips, HYPE, hypeLive, commandBoard, playingEvent, secondsLeft, standings, type Race } from './race.js';
 
 export type CameraMode = 'overview' | 'director';
+
+/** Course command labels anchored just outside the intact deck and hut art, independent of bridge state. */
+export function bridgeLabels(bridges: CourseFile['bridges'], field: { grid: CellGrid; objects: PlacedObject[]; images: { width: number }[] }, project: (x: number, y: number, z: number) => { x: number; y: number }) {
+  const { grid, objects, images } = field;
+  return bridges.map(([x, y], n) => {
+    const id = grid.bridge[y * grid.width + x]!, bridge = grid.bridges[id]!;
+    const deck = bridge.cells.map((i) => project(i % grid.width, Math.floor(i / grid.width), grid.level[i]! + (bridge.kind === 'high' ? 4 : 0)));
+    const huts = bridge.huts ?? [];
+    const art = objects.filter((o) => grid.bridge[o.cellY * grid.width + o.cellX] === id && o.kind === 'overlay' || huts.some((h) => h.x === o.cellX && h.y === o.cellY));
+    const right = Math.max(...deck.map((p) => p.x + 30), ...huts.map((h) => project(h.x, h.y, grid.level[h.y * grid.width + h.x]!).x + 30), ...art.map((o) => o.x + images[o.image]!.width));
+    return { id, text: `B${n + 1}`, x: right, y: (Math.min(...deck.map((p) => p.y)) + Math.max(...deck.map((p) => p.y + 30))) / 2 };
+  });
+}
 
 const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
