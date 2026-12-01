@@ -13,7 +13,7 @@ public class CPHInline
 		if (outcome == "paused" || outcome == "unpaused")
 		{
 			// By title, as the game matches redemptions: it may not know the reward's ID yet.
-			var found = CPH.TwitchGetRewards().Find(r => string.Equals(r.Title?.Trim(), reward?.Trim(), StringComparison.OrdinalIgnoreCase));
+			var found = CPH.TwitchGetRewards()?.Find(r => string.Equals(r.Title?.Trim(), reward?.Trim(), StringComparison.OrdinalIgnoreCase));
 			if (found == null)
 			{
 				CPH.LogWarn($"Rhino Race settle: no reward titled '{reward}' to set {outcome}");

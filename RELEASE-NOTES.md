@@ -6,7 +6,7 @@ release page show these sections.
 
 ## Unreleased
 
-- **Tesla strike and Magnetron with Streamer.bot:** the reward is now paused on Twitch during its 30 s cooldown, as with Twitch direct, instead of refunding redemptions made during it. Re-import the Rhino Race settle action from install setup (F2) to get this; with the old action, redemptions during a cooldown are still refunded.
+- **Tesla strike and Magnetron with Streamer.bot:** the reward is now paused on Twitch during its 30 s global cooldown, as with Twitch direct, instead of refunding redemptions made during it. Re-import the Rhino Race settle action from install setup (F2) to get this; with the old action, redemptions during a cooldown are still refunded.
 
 ## 0.3.1
 

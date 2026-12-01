@@ -1,4 +1,4 @@
-import { chat, cheerEvent, globalCooldown, paid, RETIRED_REWARDS, REWARDS, type Race, type Reward } from '../race/race.js';
+import { chat, cheerEvent, globalCooldown, paid, RETIRED_REWARDS, rewardOn, REWARDS, type Race, type Reward } from '../race/race.js';
 
 /** A chat source (#101): platform messages in as the race's chat and paid calls, its settlements out, online or not. */
 export interface ChatSource {
@@ -66,7 +66,7 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
    * before anyone redeemed it, and only a redemption tells the game its ID (#253).
    */
   let paused: Partial<Record<Reward, boolean>> = {};
-  const pause = (event: Reward, on: boolean) => {
+  const setPaused = (event: Reward, on: boolean) => {
     paused[event] = on;
     socket!.send(JSON.stringify({ request: 'DoAction', id: `rhino-pause-${event}`, action: { name: SETTLE_ACTION }, args: { reward: REWARDS[event]!.title, outcome: on ? 'paused' : 'unpaused' } }));
   };
@@ -127,10 +127,10 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
   // Settlements stay in the race while offline and go out once back.
   const drain = setInterval(() => {
     if (!open()) return;
-    // Paused while its global cooldown runs (#251), as Twitch direct does; a redemption that beats it is still refunded.
+    // Paused while its global cooldown runs in a real race, as Twitch direct does (#251); a redemption that beats it is still refunded.
     for (const event of made().filter((event) => REWARDS[event])) {
-      const want = globalCooldown(race, event) > 0;
-      if (paused[event] !== want) pause(event, want);
+      const want = race.phase === 'racing' && !race.trial && rewardOn(race, event) && globalCooldown(race, event) > 0;
+      if (paused[event] !== want) setPaused(event, want);
     }
     for (const { reference, outcome } of race.settlements.splice(0)) {
       const reward = rewards.get(reference);
@@ -141,12 +141,17 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
     }
   }, 250);
 
+  // ponytail: best effort; offline then, or a crash, leaves it paused until the next connection unpauses it. Checked
+  // again afterwards, for a page back from the bfcache.
+  const unpause = () => { if (open()) for (const event of made()) if (paused[event]) setPaused(event, false); };
+  globalThis.addEventListener?.('pagehide', unpause);
+
   connect();
   return {
     online: () => up && !opened ? undefined : up,
     close() {
-      // ponytail: best effort; offline at close, or a crash, leaves it paused until the next connection unpauses it.
-      if (open()) for (const event of made()) if (paused[event]) pause(event, false);
+      unpause();
+      globalThis.removeEventListener?.('pagehide', unpause);
       closed = true; clearTimeout(retry); clearInterval(drain); socket?.close();
     },
     // Streamer.bot can't list the channel's rewards: one is missing until the operator says they made it or it is redeemed.

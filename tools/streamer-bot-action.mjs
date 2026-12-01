@@ -20,7 +20,7 @@ const action = {
   collapsedGroups: [],
 };
 const json = {
-  meta: { name: 'Rhino Race settle', author: 'p0mz0r', version: '1.0.0', description: 'Fulfils or refunds channel point redemptions, and pauses rewards during their cooldown, for the Rhino Race game (docs/streamer-bot-action.md).', autoRunAction: null, minimumVersion: null },
+  meta: { name: 'Rhino Race settle', author: 'p0mz0r', version: '1.0.0', description: 'Fulfils or refunds channel point redemptions, and pauses rewards during their global cooldown, for the Rhino Race game (docs/streamer-bot-action.md).', autoRunAction: null, minimumVersion: null },
   data: { actions: [action], queues: [], commands: [], websocketServers: [], websocketClients: [], timers: [] },
   version: 23, exportedFrom: '1.0.7', minimumVersion: '1.0.0-alpha.1',
 };

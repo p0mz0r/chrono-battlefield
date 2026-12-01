@@ -41,7 +41,7 @@ The Tesla strike and the Magnetron have a 30 s cooldown shared by the whole chat
 
 `outcome` is `paused` or `unpaused`; there is no `redemptionId` or `rewardId`. The action finds the reward by title among the channel's rewards (C# `TwitchGetRewards`, trimmed, ignoring case), since the game learns a reward's ID only from a redemption and an extension press can start a cooldown before anyone redeemed it. It then calls `PauseReward` or `UnPauseReward` ([research](research/streamer-bot-pause-reward.md)).
 
-The game sends these only for rewards it knows were made. It tells Streamer.bot each reward's state on every connection, which unpauses one a crash left paused, and unpauses any paused reward when it closes. A redemption that arrives during a cooldown anyway is still refunded. An action imported before this change logs an unknown `outcome` warning for these requests and pauses nothing, so redemptions during a cooldown are refunded as before; re-importing it from install setup (`F2`) adds the pause.
+As with Twitch direct, a reward is paused only during a real race (not a trial race) with its switch on in race setup, so a race that ends mid-cooldown unpauses it. The game sends these only for rewards it knows were made. It tells Streamer.bot each reward's state on every connection, which unpauses one a crash left paused, and unpauses any paused reward when the page goes away or the chat source closes. A redemption that arrives during a cooldown anyway is still refunded. An action imported before this change logs an unknown `outcome` warning for these requests and pauses nothing, so redemptions during a cooldown are refunded as before; re-importing it from install setup (`F2`) adds the pause.
 
 ## The shipped action
 
