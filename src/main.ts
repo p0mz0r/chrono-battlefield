@@ -588,7 +588,7 @@ async function main() {
       put(desolatorTex[desolatorFrame((now - d.lands) / TICK_HZ, d.facing)]!, p.x, p.y).alpha = d.alpha;
     }
     race.bridgeActions.forEach((action, i) => {
-      const age = Math.max(0, (now - action.at) / TICK_HZ), progress = Math.min(1, age / (action.repair ? BRIDGE_ACTOR.repair : BRIDGE_ACTOR.walk));
+      const age = Math.max(0, (now - action.at) / TICK_HZ), progress = action.repair ? Math.min(1, age / BRIDGE_ACTOR.repair) : 0;
       const x = action.spawn.x + (action.target.x - action.spawn.x) * progress + 0.5;
       const y = action.spawn.y + (action.target.y - action.spawn.y) * progress + 0.5;
       const startLevel = level(Math.floor(action.spawn.x), Math.floor(action.spawn.y));
@@ -597,9 +597,9 @@ async function main() {
       const from = ground(action.spawn.x, action.spawn.y), to = ground(action.target.x, action.target.y);
       const facing = (8 - Math.round(Math.atan2(to.x - from.x, from.y - to.y) / (Math.PI / 4)) % 8) % 8;
       const art = action.repair ? engineer : ivan, textures = action.repair ? engineerTex : ivanTex;
-      const walking = progress < 1 || action.repair, planting = !walking && age < BRIDGE_ACTOR.plant;
+      const walking = action.repair, planting = !walking && age < BRIDGE_ACTOR.plant;
       const state = art.sequence.states[walking ? 'walk' : planting ? 'fireup' : 'ready']!;
-      const step = walking ? Math.floor(age * ANIM_FPS) : planting ? Math.floor((age - BRIDGE_ACTOR.walk) * state.count / (BRIDGE_ACTOR.plant - BRIDGE_ACTOR.walk)) : 0;
+      const step = walking ? Math.floor(age * ANIM_FPS) : planting ? Math.floor(age * state.count / BRIDGE_ACTOR.plant) : 0;
       const actor = bridgeActors[i] ??= things.addChild(Object.assign(new Sprite(), { anchor: 0.5 }));
       actor.texture = textures[sequenceFrame(state, facing, step)]!;
       actor.position.set(p.x, p.y);

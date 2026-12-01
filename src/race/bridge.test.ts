@@ -135,6 +135,7 @@ describe('bridges in play', () => {
     tank.stunnedUntil = 0;
     expect(chat(race, { viewerId: 'v', name: 'Viewer', text: '!bridge B1' }).ok).toBe(true);
     expect(g.bridges[0]!.huts).toContainEqual(race.bridgeActions[0]!.hut);
+    expect(race.bridgeActions[0]!.target).toEqual({ ...race.bridgeActions[0]!.hut, deck: false });
     for (let i = 0; i < TICK_HZ; i++) tickRace(race);
     expect(g.bridges[0]!.destroyed).toBeUndefined();
     expect(race.sounds.filter((s) => s === 'bridgeTick')).toHaveLength(1);

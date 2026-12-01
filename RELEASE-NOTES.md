@@ -6,7 +6,7 @@ release page show these sections.
 
 ## Unreleased
 
-- Bridge commands now send a Crazy Ivan to plant a ticking bomb or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
+- Bridge commands now send a Crazy Ivan to plant a ticking bomb on a repair hut or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
 
 ## 0.3.1
 

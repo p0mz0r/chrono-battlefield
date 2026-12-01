@@ -8,7 +8,7 @@ export type BridgeGrid = Pick<CellGrid, 'width' | 'height' | 'speed' | 'level' |
 export type BridgeAction = { id: number; hut: Cell; spawn: Cell; target: Spot; at: number; repair: boolean };
 
 /** Seconds from spawn to planting, followed by the live fuse; the Engineer enters over one second. */
-export const BRIDGE_ACTOR = { walk: 0.6, plant: 1, fuse: 3, repair: 1 } as const;
+export const BRIDGE_ACTOR = { plant: 1, fuse: 3, repair: 1 } as const;
 
 type Traveller = { tank: Tank; goals: Cell[]; finishes?: Cell[] };
 
@@ -124,11 +124,7 @@ export function toggleBridge(race: Race, label: string | undefined): ChatResult 
   const hut = huts[Math.floor(random(race.field) * huts.length)] ?? { x: bridge.cells[0]! % grid.width, y: Math.floor(bridge.cells[0]! / grid.width) };
   const spawn = [{ x: hut.x + 1, y: hut.y }, { x: hut.x, y: hut.y + 1 }, { x: hut.x - 1, y: hut.y }, { x: hut.x, y: hut.y - 1 }]
     .find((s) => s.x >= 0 && s.y >= 0 && s.x < grid.width && s.y < grid.height && grid.speed[index(grid, s)]! > 0 && !grid.blocked[index(grid, s)]) ?? { x: hut.x + 0.75, y: hut.y };
-  const nearest = bridge.cells.reduce((best, i) => {
-    const distance = (cell: number) => Math.hypot(cell % grid.width - hut.x, Math.floor(cell / grid.width) - hut.y);
-    return distance(i) < distance(best) ? i : best;
-  });
-  const target = bridge.destroyed ? { ...hut, deck: false } : { x: nearest % grid.width, y: Math.floor(nearest / grid.width), deck: bridge.kind === 'high' };
+  const target = { ...hut, deck: false };
   race.bridgeActions.push({ id, hut, spawn, target, at: race.frame, repair: !!bridge.destroyed });
   bridge.changedAt = race.frame;
   return { ok: true, reason: `bridge ${label!.toUpperCase()} ${bridge.destroyed ? 'repair' : 'demolition'} started` };
