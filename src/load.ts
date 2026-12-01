@@ -1,4 +1,4 @@
-import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank, type RhinoArt } from './assets/rhino.js';
+import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank, type RhinoArt } from './assets/rhino.js';
 import type { Battlefield } from './battlefield/import.js';
 import { buildingImage, type ObjectImage } from './battlefield/objects.js';
 import { Stock } from './battlefield/stock.js';
@@ -41,6 +41,8 @@ export interface CourseArt {
   kirovBlast: Sprite;
   /** The Desolator (`deso`), every frame of its SHP, in the theater's unit palette. */
   desolator: Sprite;
+  ivan: Sprite & { sequence: import('./ra2/render/sequence.js').SequenceTable };
+  engineer: Sprite & { sequence: import('./ra2/render/sequence.js').SequenceTable };
   /** The Soviet war factory (`NAWEAP`) at rest, as the battlefield draws a building, and its terror drone (`dron`), every SHP frame. */
   warFactory: Encoded<ObjectImage>;
   drone: Sprite;
@@ -109,6 +111,8 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       bomb: sprite(prerenderAircraft(vfs, map.theater, 'zbomb', BOMB_FOOTPRINT_PX)),
       kirovBlast: sprite(prerenderAnim(vfs, 'explolrg')),
       desolator: sprite(prerenderAnim(vfs, 'deso', map.theater)),
+      ivan: (async () => { const art = prerenderBridgeActor(vfs, map.theater, 'ivan'); return { ...await sprite(art), sequence: art.sequence }; })(),
+      engineer: (async () => { const art = prerenderBridgeActor(vfs, map.theater, 'engineer'); return { ...await sprite(art), sequence: art.sequence }; })(),
       warFactory: (async () => { const { rgba, ...image } = buildingImage(new Stock(map, vfs), 'NAWEAP'); return { ...image, image: await webp(rgba, image.width, image.height) }; })(),
       drone: sprite(prerenderAnim(vfs, 'dron', map.theater)),
       images: encoded,

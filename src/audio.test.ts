@@ -4,7 +4,7 @@ import { loadSounds, volumeKey } from './audio.js';
 import type { ReadFile } from './ra2/mount.js';
 
 it.skipIf(!process.env.RA2_DIR)('plays stock cues with duplicate, Limit, mute and volume controls; a second load reads no audio', async () => {
-  const stopped: number[] = [], sources: { buffer: { length: number; sampleRate: number } | undefined }[] = [];
+  const stopped: number[] = [], sources: { buffer: { length: number; sampleRate: number } | undefined; loop?: boolean }[] = [];
   let started = 0, master: { gain: { value: number } } | undefined, last: { gain: { value: number } } | undefined;
   let context: Context;
   const storage = new Map<string, string>();
@@ -54,6 +54,9 @@ it.skipIf(!process.env.RA2_DIR)('plays stock cues with duplicate, Limit, mute an
     expect(voices.size).toBe(16); // DesolatorSelect ×5, DesolatorAttackCommand ×6, DesolatorMove ×5
     sound.play('desolatorDeploy');
     expect(started).toBe(212);
+    sound.play('bridgeTick');
+    expect(sources.at(-1)!.loop).toBe(true);
+    expect(stopped.at(-1)).toBeCloseTo(context!.currentTime + 3);
     expect(sound.mute()).toEqual({ gain: 0.5, muted: true });
     expect(master!.gain.value).toBe(0);
     expect(storage.get('rhino-mute')).toBe('1');
