@@ -1,6 +1,6 @@
 import { addTank, createField, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, random, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
 import { courseProgress, factoryCentre, factoryDoor, forkProgress, type Course } from './course.js';
-import { repairBridge, toggleBridge, type BridgeGrid } from './bridge.js';
+import { bridgeInProgress, repairBridge, tickBridges, toggleBridge, type BridgeAction, type BridgeGrid } from './bridge.js';
 
 // The headless race (#6 rules, #8 chat contract): plain data stepped by `tickRace`, no rendering.
 
@@ -292,6 +292,8 @@ export interface Race {
    */
   teslas: { by: string; target: Racer; reference: string | undefined; x: number; y: number; arrives: number }[];
   bridgeGrid: BridgeGrid | undefined;
+  bridgeActions: BridgeAction[];
+  bridgeEntries: Map<Tank, Spot>;
   /** The event queue, playing turn first. */
   queue: Turn[];
   /** Race frame the next big event's turn may come on. */
@@ -338,7 +340,7 @@ const bridgesOf = ({ grid }: Course) => 'bridge' in grid && 'bridges' in grid ? 
 /** A race on `course`, driving on its grid (the battlefield with its war factories standing). */
 export function createRace(course: Course, seed: number): Race {
   const bridgeGrid = bridgesOf(course);
-  return { course, field: createField(course.grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), globalCooldowns: { magnetron: 0, tesla: 0 }, feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
+  return { course, field: createField(course.grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), globalCooldowns: { magnetron: 0, tesla: 0 }, feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, bridgeActions: [], bridgeEntries: new Map(), queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
 }
 
 export function commandList(race: Race): string[] {
@@ -391,6 +393,8 @@ export function openJoinWindow(race: Race, { joinSeconds = 90, finishSeconds = 6
   race.lastHitFrame = -1;
   race.v3s.length = 0;
   race.teslas.length = 0;
+  race.bridgeActions.length = 0;
+  race.bridgeEntries.clear();
   race.queue.length = 0;
   race.nextEventAt = 0;
   race.landed = undefined;
@@ -435,15 +439,15 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   if (race.phase !== 'racing' || !race.enabled.has(verb)) return IGNORED;
   if ((verb === 'shield' && words.length !== 1) || (verb === 'bridge' && words.length !== 2) || (verb === 'v3' && words[1] && !['back', 'fwd'].includes(words[1])) || (verb !== 'shield' && words.length > 2)) return IGNORED;
   const reject = (reason: string) => rejectLine(race, line, reason);
+  if (verb === 'bridge' && bridgeInProgress(race, words[1])) return IGNORED;
   const cooling = cooldownLeft(race, line);
   if (cooling) return cooling;
   if (verb === 'bridge') {
     const result = toggleBridge(race, words[1]);
-    if (!result.ok) return reject(result.reason);
+    if (!result.ok) return result.reason === 'ignored' ? result : reject(result.reason);
     race.cooldowns.set(line.viewerId, race.frame + COMMANDS.bridge.cooldown * TICK_HZ);
-    const destroyed = result.reason.endsWith('destroyed');
-    race.sounds.push(destroyed ? 'bridgeCollapse' : 'bridgeRepair');
-    post(race, `${line.name} ${destroyed ? 'destroyed' : 'repaired'} bridge ${words[1]!.toUpperCase()}`);
+    const repair = race.bridgeActions.at(-1)!.repair;
+    post(race, `${line.name} sent ${repair ? 'an Engineer' : 'Crazy Ivan'} to bridge ${words[1]!.toUpperCase()}`);
     addHype(race, HYPE.command);
     return result;
   }
@@ -1066,6 +1070,7 @@ export function stopRace(race: Race): void {
  * race if a cheer did; a Kirov already bombing posts its line. A redeemed Tesla strike still charging is refunded too.
  */
 function refundQueue(race: Race): void {
+  race.bridgeActions.length = 0;
   for (const strike of race.teslas) { settle(race, strike.reference, 'refunded'); strike.reference = undefined; }
   for (const turn of race.queue.splice(0)) {
     if (turn.cheer) carry(race, turn);
@@ -1093,6 +1098,7 @@ const near = (tank: Tank, c: Cell) => !tank.cell.deck && Math.hypot(tank.x / 256
 function drive(race: Race) {
   const { course, field } = race;
   race.frame++;
+  tickBridges(race);
   for (const r of race.racers) if (r.bot && r.finishedAt === undefined && race.frame >= r.botNext) {
     if (r.botV3Next && race.enabled.has('v3')) launchV3(race, r, random(field) < 0.5);
     else if (!r.botV3Next && race.enabled.has('shield')) shield(race, r, r.name);

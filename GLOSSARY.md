@@ -346,7 +346,7 @@ The unfinished tank with the most course progress.
 _Avoid_: Leader, first place, pole
 
 **Bridge**:
-A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes.
+A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. A Crazy Ivan plants a bomb by a randomly chosen repair hut; tanks keep crossing through its three-second ticking fuse, and those caught on the bridge return to their entry end and reroute. An Engineer walks into a hut to repair it. Another command while either actor is working is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes.
 _Avoid_: Overpass
 
 **Install**:

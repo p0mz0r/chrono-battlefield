@@ -13,6 +13,7 @@ export interface Bridge {
   /** Cell indices (`y * width + x`). */
   cells: number[];
   /** Runtime state while this bridge is in play. */
+  huts?: { x: number; y: number }[];
   destroyed?: boolean;
   intactSpeed?: number[];
   changedAt?: number;
@@ -147,6 +148,12 @@ export function buildGrid(stock: Stock, tileAt: (t: IsoTile) => TmpTile | undefi
       cells.push(j);
     }
     grid.bridges.push({ kind, cells: cells.sort((a, b) => a - b) });
+  }
+  for (const hut of map.structures) {
+    if (hut.x === undefined || hut.y === undefined || !stock.rulesOf(hut.type)?.getBool('BridgeRepairHut')) continue;
+    const distance = (b: Bridge) => Math.min(...b.cells.map((i) => Math.hypot(i % width - hut.x!, Math.floor(i / width) - hut.y!)));
+    const nearest = grid.bridges.reduce<Bridge | undefined>((best, b) => !best || distance(b) < distance(best) ? b : best, undefined);
+    if (nearest) (nearest.huts ??= []).push({ x: hut.x, y: hut.y });
   }
   return grid;
 }
