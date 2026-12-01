@@ -5,6 +5,7 @@ import { destroyBridge, repairBridge } from './bridge.js';
 import { loadCourse, mapHash, type CourseFile } from './course.js';
 import { chat, createRace, endRace, openJoinWindow, tickRace } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
+import { bridgeLabels } from './view.js';
 
 function grid(rows: string[], kind: 'high' | 'low'): CellGrid {
   const width = rows[0]!.length, cells = rows.join(''), n = cells.length;
@@ -162,15 +163,18 @@ describe('bridges in play', () => {
     const file: CourseFile = {
       name: 'Two crossings', map: 'test.map', mapHash: mapHash(map), source: 'shipped', author: 'tests', link: '',
       startGrid: Array.from({ length: 10 }, (_, y): [number, number] => [0, y]),
-      waypoints: [], laps: [], finish: [6, 5], bridges: [[3, 3], [3, 6]],
+      waypoints: [], laps: [], finish: [6, 5], bridges: [[3, 6], [3, 3]],
     };
     const race = createRace(loadCourse(file, map, g), 1);
     openJoinWindow(race, { joinSeconds: 1 });
     chat(race, { viewerId: 'r', name: 'Racer', text: '!rhino' });
     for (let i = 0; i < 4 * TICK_HZ; i++) tickRace(race);
+    const labels = bridgeLabels(file.bridges, { grid: g, objects: [], images: [] }, (x, y) => ({ x, y }));
+    expect(labels.map(({ id, text }) => ({ id, text }))).toEqual([{ id: 1, text: 'B1' }, { id: 0, text: 'B2' }]);
     const say = (text: string) => chat(race, { viewerId: text, name: 'Viewer', text });
-    expect(say('!bridge B1').ok).toBe(true);
-    expect(say('!bridge B2')).toEqual({ ok: false, reason: 'bridge B2 refused: route to finish lost' });
+    expect(say(`!bridge ${labels[0]!.text}`).ok).toBe(true);
+    expect(race.bridgeActions[0]!.id).toBe(labels[0]!.id);
+    expect(say(`!bridge ${labels[1]!.text}`)).toEqual({ ok: false, reason: 'bridge B2 refused: route to finish lost' });
     expect(race.bridgeActions).toHaveLength(1);
     expect(g.speed[3 * 7 + 3]).toBe(1);
     expect(g.speed[6 * 7 + 3]).toBe(1);
