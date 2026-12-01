@@ -11,7 +11,7 @@ const action = {
   excludeFromHistory: false, excludeFromPending: false, name: 'Rhino Race settle', group: 'Rhino Race',
   alwaysRun: false, randomAction: false, concurrent: true, triggers: [],
   subActions: [{
-    name: 'Settle redemption', description: 'Fulfils or refunds a Rhino Race redemption, called by the game through DoAction.',
+    name: 'Settle redemption', description: 'Fulfils or refunds a Rhino Race redemption, or pauses or unpauses its reward, called by the game through DoAction.',
     references: ['C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorlib.dll'],
     byteCode: Buffer.from(code).toString('base64'), precompile: false, delayStart: false,
     saveResultToVariable: false, saveToVariable: null,
@@ -20,7 +20,7 @@ const action = {
   collapsedGroups: [],
 };
 const json = {
-  meta: { name: 'Rhino Race settle', author: 'p0mz0r', version: '1.0.0', description: 'Fulfils or refunds channel point redemptions for the Rhino Race game (docs/streamer-bot-action.md).', autoRunAction: null, minimumVersion: null },
+  meta: { name: 'Rhino Race settle', author: 'p0mz0r', version: '1.0.0', description: 'Fulfils or refunds channel point redemptions, and pauses rewards during their cooldown, for the Rhino Race game (docs/streamer-bot-action.md).', autoRunAction: null, minimumVersion: null },
   data: { actions: [action], queues: [], commands: [], websocketServers: [], websocketClients: [], timers: [] },
   version: 23, exportedFrom: '1.0.7', minimumVersion: '1.0.0-alpha.1',
 };
