@@ -17,6 +17,11 @@ describeInstall('importBattlefield on the install', () => {
     const { grid } = battlefield;
     // Hills has one wooden high bridge (BRIDGEB1/2, overlay 237/238 by [OverlayTypes] position).
     expect(grid.bridges.map((b) => b.kind)).toContain('high');
+    expect(grid.bridges.map((b) => b.huts)).toEqual([
+      [{ x: 68, y: 74 }, { x: 62, y: 64 }],
+      [{ x: 100, y: 78 }, { x: 73, y: 73 }],
+      [{ x: 110, y: 83 }, { x: 106, y: 74 }],
+    ]);
     const deck = grid.bridges.find((b) => b.kind === 'high')!.cells[0]!;
     expect(grid.deck[deck]).toBe(grid.level[deck]! + 4);
     expect(grid.blocked.some(Boolean)).toBe(true);

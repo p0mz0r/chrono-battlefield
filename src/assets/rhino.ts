@@ -2,6 +2,7 @@ import { remapped } from '../battlefield/objects.js';
 import { HvaFile, IniFile, Palette, REMAP_INDEX_START, ShpFile, VxlFile, type Vfs } from '../ra2/index.js';
 import { renderTurretToSprites, renderVoxelShadowToSprite, renderVoxelToSprite, renderVoxelToSprites, TILTS, type TurretRender } from '../ra2/render/voxelRender.js';
 import { convertShpToAtlas, type ConvertedSprite } from '../ra2/render/sprite.js';
+import { parseSequenceSection, type SequenceTable } from '../ra2/render/sequence.js';
 import { theaterArtExt } from '../ra2/theater.js';
 
 /** On-screen Rhino hull width in px: the one size knob (ADR 0002). */
@@ -127,4 +128,13 @@ export function desolatorFrame(sinceLand: number, facing: number): number {
 export function prerenderAnim(vfs: Files, name: string, theater?: string): ConvertedSprite {
   const { open, pal } = reader(vfs, theater ?? '');
   return convertShpToAtlas(name, ShpFile.parse(open(`${name}.shp`)), theater ? pal() : Palette.parse(open('anim.pal')));
+}
+
+/** Infantry art and animation runs are read from the same install. */
+export function prerenderBridgeActor(vfs: Files, theater: string, name: 'ivan' | 'engineer'): ConvertedSprite & { sequence: SequenceTable } {
+  const { open } = reader(vfs, theater);
+  const art = IniFile.parse(open('artmd.ini'));
+  const sequence = parseSequenceSection(art, art.getSection(name)?.getString('Sequence') ?? '');
+  if (!sequence?.states.ready || !sequence.states.walk || !sequence.states.fireup) throw new Error(`Missing infantry sequence: ${name}`);
+  return { ...prerenderAnim(vfs, name, theater), sequence };
 }

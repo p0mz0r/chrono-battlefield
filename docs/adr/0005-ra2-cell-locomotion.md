@@ -11,7 +11,7 @@ Other rules that hang off this:
 - A stunned tank stops mid-step holding its cells and cannot be asked to make way.
 - A moved tank lands on the nearest drivable, tank-free, non-bridge cell that can reach its next waypoint (a knocked-back tank on a high deck or low-bridge strip lands on that bridge if it can, #144), drops its old cells and re-paths by course progress; a stun carries on.
 - A tank that enters no new cell for 10 s ghosts through other tanks until it stands on a free cell.
-- Bridges can be destroyed and repaired during a race by audience interactions, but a destroy is refused unless every unfinished tank keeps a route to the finish, ignoring tanks; tanks on or under it are moved off. RA2's "can't stop under a bridge" is dropped.
+- Bridges can be destroyed and repaired during a race by audience interactions, but a destroy is refused unless every unfinished tank keeps a route to the finish, ignoring tanks; the check includes bridges with pending bombs. Tanks keep crossing during the three-second fuse; those on the deck at the blast return to their entry bank and reroute, while tanks under it are moved off as before. RA2's "can't stop under a bridge" is dropped.
 - Diagonal steps are allowed even when both orthogonal neighbours are blocked by terrain, as in RA2 ([#18](https://github.com/p0mz0r/chrono-battlefield/issues/18), [in-game test](../research/ra2-corner-cutting.md)).
 
 ## Considered Options

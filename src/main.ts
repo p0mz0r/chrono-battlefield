@@ -9,6 +9,8 @@ import { connectGameLink } from './chat/gameLink.js';
 import { twitchSession } from './chat/twitchLogin.js';
 import { floorLevel, LEPTONS_PER_CELL, spotLevel, STEPS, tankCell, TICK_HZ, type Cell, type Spot } from './movement/index.js';
 import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load.js';
+import { BRIDGE_ACTOR } from './race/bridge.js';
+import { sequenceFrame } from './ra2/render/sequence.js';
 import { desolatorFrame } from './assets/rhino.js';
 import { loadSounds } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
@@ -148,7 +150,7 @@ async function main() {
   } : readInstall;
   progress('Loading the battlefield…');
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, ivan, engineer, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -266,6 +268,8 @@ async function main() {
   const frameOf = (dx: number, dy: number) => (Math.round((Math.atan2(dx, -dy) / (2 * Math.PI)) * 32) + 40) % 32;
   let fxUsed = 0;
   const droneSprites: Sprite[] = [];
+  const bridgeActors: Sprite[] = [];
+  const [ivanTex, engineerTex] = await Promise.all([animTextures(ivan), animTextures(engineer)]);
   const put = (tex: Texture, x: number, y: number) => {
     const sprite = (fx.children[fxUsed++] as Sprite | undefined) ?? fx.addChild(new Sprite());
     sprite.anchor.set(0.5);
@@ -583,6 +587,26 @@ async function main() {
       missiles.ellipse(p.x, p.y, 10, 5).fill({ color: 0x000000, alpha: 0.3 * d.alpha });
       put(desolatorTex[desolatorFrame((now - d.lands) / TICK_HZ, d.facing)]!, p.x, p.y).alpha = d.alpha;
     }
+    race.bridgeActions.forEach((action, i) => {
+      const age = Math.max(0, (now - action.at) / TICK_HZ), progress = Math.min(1, age / (action.repair ? BRIDGE_ACTOR.repair : BRIDGE_ACTOR.walk));
+      const x = action.spawn.x + (action.target.x - action.spawn.x) * progress + 0.5;
+      const y = action.spawn.y + (action.target.y - action.spawn.y) * progress + 0.5;
+      const startLevel = level(Math.floor(action.spawn.x), Math.floor(action.spawn.y));
+      const endLevel = grid.level[action.target.y * grid.width + action.target.x]! + (action.target.deck ? 4 : 0);
+      const p = toScreen(x, y, startLevel + (endLevel - startLevel) * progress);
+      const from = ground(action.spawn.x, action.spawn.y), to = ground(action.target.x, action.target.y);
+      const facing = (8 - Math.round(Math.atan2(to.x - from.x, from.y - to.y) / (Math.PI / 4)) % 8) % 8;
+      const art = action.repair ? engineer : ivan, textures = action.repair ? engineerTex : ivanTex;
+      const walking = progress < 1 || action.repair, planting = !walking && age < BRIDGE_ACTOR.plant;
+      const state = art.sequence.states[walking ? 'walk' : planting ? 'fireup' : 'ready']!;
+      const step = walking ? Math.floor(age * ANIM_FPS) : planting ? Math.floor((age - BRIDGE_ACTOR.walk) * state.count / (BRIDGE_ACTOR.plant - BRIDGE_ACTOR.walk)) : 0;
+      const actor = bridgeActors[i] ??= things.addChild(Object.assign(new Sprite(), { anchor: 0.5 }));
+      actor.texture = textures[sequenceFrame(state, facing, step)]!;
+      actor.position.set(p.x, p.y);
+      actor.visible = true;
+      actor.zIndex = (x + y) * 15 + (action.target.deck ? 60 * progress : 0);
+    });
+    for (let i = race.bridgeActions.length; i < bridgeActors.length; i++) bridgeActors[i]!.visible = false;
     drawFactories(editorFactories ?? race.course.factories);
     // Terror drones scuttle to their tanks, walking their SHP's 6 frames a facing; `dron.shp`'s facings run anticlockwise on screen from straight up.
     // They sort among the bridges as tanks do, so one on a deck draws on it and one on the road below draws under it (#250).

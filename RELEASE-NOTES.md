@@ -6,6 +6,8 @@ release page show these sections.
 
 ## Unreleased
 
+- Bridge commands now send a Crazy Ivan to plant a ticking bomb or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
+
 ## 0.3.1
 
 - **Courses:** 10 new courses in race setup, from short sprints to courses of several laps, with forks, war factories and bridges to destroy, on Westwood's maps and on five custom maps that come with their courses. They arrive in your courses folder with the update.
