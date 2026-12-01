@@ -9,7 +9,7 @@ release page show these sections.
 - Shielded tanks now turn dark like RA2's Iron Curtain instead of showing a cyan ring, including while boosted.
 
 - **Boost:** A racer's bare !boost or Twitch extension Boost button now boosts their own tank while it is still racing. Once they finish, Boost picks a random tank again; naming a tank and viewer cooldowns work as before.
-- Bridge commands now send a Crazy Ivan to plant a ticking bomb on a repair hut or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
+- Bridges in play now show their B1, B2 and later command labels beside them, including while destroyed. Bridge commands now send a Crazy Ivan to plant a ticking bomb on a repair hut or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
 
 ## 0.3.1
 
