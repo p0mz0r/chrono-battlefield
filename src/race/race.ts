@@ -453,9 +453,10 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   }
   let target: Racer | undefined;
   let named = false;
-  if (verb === 'shield' || verb === 'v3') {
-    target = race.racers.find((r) => r.viewerId === line.viewerId && r.finishedAt === undefined);
-    if (!target) return reject('not a racing racer');
+  const own = race.racers.find((r) => r.viewerId === line.viewerId);
+  if (verb === 'shield' || verb === 'v3' || (verb === 'boost' && !words[1] && own && own.finishedAt === undefined)) {
+    target = own;
+    if (!target || target.finishedAt !== undefined) return reject('not a racing racer');
   } else if (words[1]) {
     named = true;
     const name = words[1].replace(/^@/, '');
