@@ -45,7 +45,7 @@ export type Rail =
   | { state: 'between' }
   | { state: 'join'; countdown: number; field: number; max: number; shared: boolean; join: boolean; failure?: string }
   /**
-   * `me`: the viewer's own tank; `ownTank`: Shield and V3 for it; `randomTank`: Boost, Missile, Tesla; `nuke`: while armed;
+   * `me`: the viewer's own tank; `ownTank`: Shield, V3 and Boost for it; `randomTank`: Missile, Tesla, plus Boost without a tank still racing; `nuke`: while armed;
    * `cooldown`: the ring the personal tiles fold into; `back`: the ring has just closed, so the tiles flash as they return;
    * `magnetron`: the free Magnetron, folding into the ring too; `bits`: the big events for Bits.
    */
@@ -80,7 +80,7 @@ function cooldownRun(reply: PersonalReply | undefined, since: number, now: numbe
   return total ? { used: result.ok ? action : undefined, ...isReward(action) && { reward: action }, left: reply.at + total - now, total } : undefined;
 }
 
-const OWN_TANK: Personal[] = ['shield', 'v3'], RANDOM_TANK: Personal[] = ['boost', 'missile', 'tesla'];
+const OWN_TANK: Personal[] = ['shield', 'v3', 'boost'], RANDOM_TANK: Personal[] = ['boost', 'missile', 'tesla'];
 /** Whether `reply` answers a personal tile: the cooldown ring's only source. */
 export const isPersonal = (reply: Reply): reply is PersonalReply => [...OWN_TANK, ...RANDOM_TANK, 'magnetron'].includes(reply.action);
 /** The Bits catalog (#191), cheapest first: one SKU per big event, named as the event. The Nuke is never sold. */
@@ -107,7 +107,7 @@ export function rail(heard: Heard | undefined, viewer: string | null, reply: Rep
   const held = (a: Action) => !!cooldown && (!cooldown.reward || cooldown.reward === a);
   const on = (a: Action) => s.phase === 'racing' && s.interactions.includes(a) && !held(a);
   return { state: 'race', field: s.field, me, shared, ownTank: me && !me.finished ? OWN_TANK.filter(on) : [],
-    randomTank: RANDOM_TANK.filter(on), nuke: s.phase === 'racing' && s.armed, failure: failure(reply, now),
+    randomTank: RANDOM_TANK.filter((a) => on(a) && !(me && !me.finished && a === 'boost')), nuke: s.phase === 'racing' && s.armed, failure: failure(reply, now),
     magnetron: !held('magnetron') && s.phase === 'racing' && s.paid.includes('magnetron'),
     // Bits never wait for the cooldown (#187).
     bits: bitsEnabled && s.phase === 'racing' ? BITS.filter((e) => s.paid.includes(e)) : [],

@@ -6,6 +6,8 @@ release page show these sections.
 
 ## Unreleased
 
+- **Boost:** A racer's bare !boost or Twitch extension Boost button now boosts their own tank while it is still racing. Once they finish, Boost picks a random tank again; naming a tank and viewer cooldowns work as before.
+
 ## 0.3.1
 
 - **Courses:** 10 new courses in race setup, from short sprints to courses of several laps, with forks, war factories and bridges to destroy, on Westwood's maps and on five custom maps that come with their courses. They arrive in your courses folder with the update.

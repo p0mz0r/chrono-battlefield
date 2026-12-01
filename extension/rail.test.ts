@@ -47,13 +47,13 @@ describe('the rail', () => {
       .toEqual({ state: 'race', field: 10, me: undefined, shared: true, ownTank: [], randomTank: ['boost', 'missile', 'tesla'], nuke: false, back: false, magnetron: false, bits: [] });
   });
 
-  it("shows a racer's place, progress and house colour, with Shield and V3 for their own tank", () => {
+  it("shows a racer's place, progress and house colour, with Shield, V3 and Boost for their own tank", () => {
     const me = { id: '42', place: 8, progress: 63, colour: '#ff4fd8', finished: false };
     expect(rail(heard({ racers: [{ id: '7', place: 1, progress: 90, colour: '#ff5050', finished: false }, me] }), '42', undefined, 1000))
-      .toEqual({ state: 'race', field: 10, me, shared: true, ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile', 'tesla'], nuke: false, back: false, magnetron: false, bits: [] });
+      .toEqual({ state: 'race', field: 10, me, shared: true, ownTank: ['shield', 'v3', 'boost'], randomTank: ['missile', 'tesla'], nuke: false, back: false, magnetron: false, bits: [] });
   });
 
-  it('keeps the random-tank tiles but drops Shield and V3 once the racer has finished', () => {
+  it('moves Boost to the random-tank tiles and drops Shield and V3 once the racer has finished', () => {
     const me = { id: '42', place: 3, progress: 100, colour: '#ff4fd8', finished: true };
     expect(rail(heard({ racers: [me] }), '42', undefined, 1000)).toMatchObject({ me, ownTank: [], randomTank: ['boost', 'missile', 'tesla'] });
   });
@@ -127,14 +127,14 @@ describe('the cooldown ring', () => {
     expect(rail(on, '42', undefined, 14_000)).toMatchObject({ magnetron: true, bits: [] });
     expect(rail(heard({ racers: [me] }, 13_000), '42', undefined, 14_000)).toMatchObject({ magnetron: false });
     expect(rail(on, '42', undefined, 14_000, reply('magnetron', true, 'queued')))
-      .toMatchObject({ magnetron: false, randomTank: ['boost', 'missile', 'tesla'], cooldown: { used: 'magnetron', reward: 'magnetron', left: 18_000, total: 30_000 } });
+      .toMatchObject({ magnetron: false, randomTank: ['missile', 'tesla'], cooldown: { used: 'magnetron', reward: 'magnetron', left: 18_000, total: 30_000 } });
     expect(rail(on, '42', undefined, 14_000, reply('boost', true, 'boost Seth'))).toMatchObject({ magnetron: false });
   });
 
   it('keeps the free Tesla tile, though chat can only redeem it now, folding only it for the 30 s global cooldown', () => {
     expect(rail(heard({ racers: [me] }, 3000), '42', undefined, 3000, reply('tesla', true, 'tesla Seth')))
-      .toMatchObject({ ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile'], cooldown: { used: 'tesla', reward: 'tesla', left: 29_000, total: 30_000 } });
-    expect(rail(heard({ racers: [me], interactions: ['boost', 'missile'] }), '42', undefined, 1000)).toMatchObject({ randomTank: ['boost', 'missile'] });
+      .toMatchObject({ ownTank: ['shield', 'v3', 'boost'], randomTank: ['missile'], cooldown: { used: 'tesla', reward: 'tesla', left: 29_000, total: 30_000 } });
+    expect(rail(heard({ racers: [me], interactions: ['boost', 'missile'] }), '42', undefined, 1000)).toMatchObject({ randomTank: ['missile'] });
   });
 
   it('starts the ring from a bounce off a cooldown started in chat, with nothing to name as used', () => {
@@ -144,7 +144,7 @@ describe('the cooldown ring', () => {
 
   it.each(['tesla', 'magnetron'] as const)('shows the ring for the global cooldown a %s press bounced off, folding only that tile', (action) => {
     const r = rail(heard({ racers: [me], paid: ['magnetron'] }, 3000), '42', undefined, 3000, reply(action, false, 'cooldown 12 s'));
-    expect(r).toMatchObject({ ownTank: ['shield', 'v3'], magnetron: action !== 'magnetron', cooldown: { used: undefined, reward: action, left: 11_000, total: 12_000 } });
+    expect(r).toMatchObject({ ownTank: ['shield', 'v3', 'boost'], magnetron: action !== 'magnetron', cooldown: { used: undefined, reward: action, left: 11_000, total: 12_000 } });
     expect(r.state === 'race' && r.randomTank.includes('tesla')).toBe(action !== 'tesla');
   });
 
@@ -162,7 +162,7 @@ describe('the cooldown ring', () => {
     h = hear(h, snapshot({ phase: 'join', countdown: 10 }), 6000);
     h = hear(h, snapshot({ phase: 'countdown', racers: [me] }), 8000);
     h = hear(h, snapshot({ racers: [me] }), 9000);
-    expect(rail(h, '42', undefined, 9000, tesla)).toMatchObject({ ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile', 'tesla'] });
+    expect(rail(h, '42', undefined, 9000, tesla)).toMatchObject({ ownTank: ['shield', 'v3', 'boost'], randomTank: ['missile', 'tesla'] });
     expect(ring(rail(h, '42', undefined, 9000, tesla))).toBeUndefined();
   });
 
@@ -179,7 +179,7 @@ describe('the cooldown ring', () => {
   it('brings the tiles back with a short flash when the ring closes, counting real seconds', () => {
     const v3 = reply('v3', true, 'v3 Eva', 2000), at = (now: number) => rail(heard({ racers: [me] }, now), '42', undefined, now, v3);
     expect(ring(at(21_999))).toMatchObject({ left: 1 });
-    expect(at(22_000)).toMatchObject({ ownTank: ['shield', 'v3'], randomTank: ['boost', 'missile', 'tesla'], back: true });
+    expect(at(22_000)).toMatchObject({ ownTank: ['shield', 'v3', 'boost'], randomTank: ['missile', 'tesla'], back: true });
     expect(at(22_599)).toMatchObject({ back: true });
     expect(at(22_600)).toMatchObject({ back: false });
   });

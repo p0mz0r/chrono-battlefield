@@ -100,6 +100,45 @@ const racing = (seed = 1) => {
 };
 
 describe('audience interactions', () => {
+  describe.each([undefined, 'extension'] as const)('boost via %s', (via) => {
+    const boost = (race: Race, viewerId: string, text = '!boost') => chat(race, { viewerId, name: viewerId, text, via });
+
+    it('boosts only the racer sending the bare command, with the usual feed and cooldown', () => {
+      const race = racing(3), own = race.racers[0]!;
+      own.boostUntil = race.frame + TICK_HZ;
+      expect(boost(race, 'a')).toEqual({ ok: true, reason: 'boost Kane' });
+      expect(own.boostUntil).toBe(race.frame + 5 * TICK_HZ);
+      expect(own.tank!.speedFactor).toBe(1.5);
+      expect(race.racers.slice(1).every((r) => r.boostUntil === 0)).toBe(true);
+      expect(race.feed.at(-1)).toBe('a ▸ boost ▸ Kane');
+      expect(race.cooldowns.get('a')).toBe(race.frame + 20 * TICK_HZ);
+      const bursts = race.racers.map((r) => r.boostUntil);
+      expect(boost(race, 'a')).toEqual({ ok: false, reason: 'cooldown 20 s' });
+      expect(race.racers.map((r) => r.boostUntil)).toEqual(bursts);
+    });
+
+    it('boosts a random tank after the racer finishes, still respecting the viewer cooldown', () => {
+      const race = racing(3);
+      race.racers[0]!.finishedAt = race.frame;
+      expect(boost(race, 'a').ok).toBe(true);
+      expect(race.racers[0]!.boostUntil).toBe(0);
+      expect(race.racers.filter((r) => r.boostUntil > race.frame)).toHaveLength(1);
+      const bursts = race.racers.map((r) => r.boostUntil);
+      expect(boost(race, 'a')).toEqual({ ok: false, reason: 'cooldown 20 s' });
+      expect(race.racers.map((r) => r.boostUntil)).toEqual(bursts);
+    });
+
+    it('keeps random boosts for non-racers and named boosts for everyone', () => {
+      const race = racing(3);
+      expect(boost(race, 'viewer').ok).toBe(true);
+      expect(race.racers.filter((r) => r.boostUntil > race.frame)).toHaveLength(1);
+      expect(boost(race, 'a', '!boost Kara')).toEqual({ ok: true, reason: 'boost Kara' });
+      expect(boost(race, 'other', '!boost Kane')).toEqual({ ok: true, reason: 'boost Kane' });
+      expect(race.racers[0]!.boostUntil).toBe(race.frame + 5 * TICK_HZ);
+      expect(race.racers[1]!.boostUntil).toBe(race.frame + 5 * TICK_HZ);
+    });
+  });
+
   it('keeps the last chat lines for the stream, plain chat and commands alike, across races', () => {
     const race = racing();
     for (let i = 0; i < CHAT_LOG + 5; i++) say(race, 'c', `hello ${i}`, 'Cody');
@@ -122,7 +161,7 @@ describe('audience interactions', () => {
     expect(pressed.results).toEqual(typed.results);
     expect(pressed.results.map((r) => r.ok)).toEqual([true, false, false, true, false]);
     for (const key of ['feed', 'cooldowns', 'hype', 'sounds'] as const) expect(pressed.race[key]).toEqual(typed.race[key]);
-    expect(pressed.race.racers.map((r) => r.boostUntil)).toEqual(typed.race.racers.map((r) => r.boostUntil)); // same random target
+    expect(pressed.race.racers.map((r) => r.boostUntil)).toEqual(typed.race.racers.map((r) => r.boostUntil)); // same own tank
     expect(typed.race.chatLog).toHaveLength(5);
     expect(pressed.race.chatLog).toEqual([]);
   });

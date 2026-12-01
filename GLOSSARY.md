@@ -105,7 +105,7 @@ A short, visible spell after a harmful audience interaction aimed at a tank by n
 _Avoid_: Cooldown, immunity
 
 **Boost**:
-An audience interaction giving a tank a short burst of extra speed; any viewer may boost any tank, and boosting again restarts the burst rather than adding to it.
+An audience interaction giving a tank a short burst of extra speed, with another boost restarting the burst rather than adding to it. Without a name, it boosts the viewer's own tank while it is still racing, or a random tank for a non-racer or a racer who has finished; any viewer may name a tank still racing to boost it instead, and every boost is held to the viewer's cooldown, from chat and the Twitch extension alike.
 _Avoid_: Nitro, speed-up
 
 **Shield**:
