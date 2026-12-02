@@ -7,7 +7,7 @@ How the running game draws the naval effects that reading the install files left
 - **The squid grab draws `sqdg.shp`, not the `sqdg_<dir>` tentacles.** The grab on screen is the squid wrapped round the ship. That is the 240-frame `SQDG` sheet in the **unit palette** (`unittem.pal`). Its best fit to the capture has a mean colour error of 92, against 310 for any `sqdg_<dir>` frame in the same palette. The `sqdg_<dir>` frames would come out bright yellow there, and no yellow tentacles show. The squid unit itself disappears for the hold. The grabbed Destroyer rocks in place, a hull tilt with no drift. It cycles about every 2.5 s and moves the hull about 6 px sideways and 4 px vertically.
 - **A grab ends only when the ship dies.** In three measured grabs the squid held on until its victim sank: about 43 s for a Destroyer and 55 s for an Aegis at `GameSpeed=2`, which fits a steady 15-damage tick. `SQDG_<dir>` never drew, even frame by frame at the slowest speed.
 - **The wake is a trail of light blue-white foam.** It is left at points along the ship's actual path, so it bends round the ship's turns. No palette we tried reproduces its colours well (best: unit palette at 75 % opacity). Drawing our own white ring stays the practical choice.
-- **No sinking happened.** In this install a land vehicle cannot be chronoshifted onto water. The Chronosphere's target cursor does not appear over water, and a click there does nothing. The two trigger teleports ("Teleport all to", "Reinforcement by Chrono") put land units on the nearest shore cell instead. So there is no stock sink motion, splash or sound to copy for a Tesla tank, Rhino or Desolator.
+- **No sinking happened.** A Chronosphere aimed at open sea fires for enemy, Neutral and own units alike, in both YR and RA2 mode. But the tanks warp out and reappear on their own starting cells, with only `ChronosphereMove` playing: no sink, splash or death sound. No rules key differs between the modes to explain it. The trigger teleports put land units on the nearest shore. So this install has no stock land-unit sink to copy. A stream showed enemy tanks sinking, probably on a different engine build.
 - **Shipyard:** a built Typhoon sub appears **one cell outside the 4 × 4 foundation on its +x side**, at cell offset (4, 2) from the foundation origin, **facing +x** (8 of 32). That is consistent with `DockingOffset0` (see below). It then sails away. The crane (`NAYARD_D`) swings while the sub is built. The `NAYARD_C` leg ripples are grey-white in the unit palette, which matches the faint ripples at the legs in game. `NAYARD_B` is nearly empty.
 - **Water hits confirm the damage ÷ 35 reading.** Each hit plays the `SplashList` entry at index min(⌊damage ÷ 35⌋, 2). V3 (200), Dreadnought missile (300) and Kirov bomb (250) all play **`H2O_EXP1`**, the large splash. A Rhino shell (90) plays `H2O_EXP1` and a Grizzly shell (65) plays `H2O_EXP2`, about half the area.
 - **Sounds (one recording with game audio on, see "Sounds"):** every V3 hit on water played `ExplosionWaterLarge` (12 of 12 launches, matched at 0.92–0.98). The squid's grab played `SquidAttack` (`vsquat1a`). A Grizzly shell on water played `ExplosionWaterMed` (28 of 28 shots). A Destroyer destroyed on water played `GenLargeWaterDie` (`gnavsina`) instead of a vehicle death sound.
@@ -63,19 +63,40 @@ Setup: one Destroyer team runs move scripts round a square of waypoints (script 
 
 ## 3. Land units onto water
 
-Three routes were tried. None put a land unit on water.
+No route put a land unit on water. The Chronosphere does fire at open sea, but the units come back.
 
-![Chronosphere cursor over land vs water](img/naval-chrono-water-refused.jpg)
+**Chronosphere, third set of runs (game window in front, audio on).** The player held a one-time Chronosphere (trigger action 33). The source was a tank group on land, 4 cells from the shore, with three owners in turn: the enemy AI (`<Player @ B>`, via a TeamType), Neutral (four tanks in a 2 × 2 block) and the player's own. The target was open sea 12 cells from the shore. Two Neutral Sea Scorpions sat 4 cells either side of it as markers.
 
-1. **The Chronosphere superweapon**, the player's real path: `[ChronoSphereSpecial]` is `rulesmd [SuperWeaponTypes] 4=` (line 2864), granted with trigger action 33. After picking the Tesla tank as source, the target cursor showed over land and **did not show over water** (left vs right half of the image). A left-click on water did nothing: the tank stayed on land and the superweapon stayed ready. This was tried twice.
-2. **Trigger action 128 "Teleport All to…"** (Neutral house, waypoint on water, `FinalAlert2\FAData.ini [ActionsRA2]`): the Neutral Rhino, Tesla tank, Desolator and GI landed on **shore cells next to the waypoint**, not on it.
-3. **Trigger action 107 "Reinforcement by Chrono"** (Rhino, Tesla tank, Desolator) to a water waypoint: the team arrived on the nearest shore cells too.
+- **The cursor is valid over water, for every owner.** At the moment of the click, the game drew its green Chronosphere target cursor at exactly the clicked point, (640, 680) on screen, between the two markers. So the earlier "plain arrow over water" was the cursor after the shot, not a refusal.
+- **What happens:** in all three runs the sequence was identical:
+  1. The selection bubble on the source.
+  2. The large warp-out bubble (`ChronoBlast`) round the tanks.
+  3. The tanks reappear **on their own starting cells**, with sparkles, and the superweapon is spent.
+  - Nothing appeared at the target: no tank on the water, no sinking, no splash.
 
-So in this install a chaos event that "chronoshifts a tank into the sea" has **no stock motion, anim or sound to copy**. The only stock sinking is the ship path (`[General] ShipSinkingWeight=3.0`, line 412; `[AudioVisual] SinkingSound=GenLargeWaterDie`, line 656), which covers only `Naval=yes` units. The cheap stand-in from `naval-chaos-art.md` stands: an `H2O_EXP1` splash plus our own drop-and-clip of the sprite.
+  ![Own-tank run: bubble, warp-out, the tank reappears where it started](img/naval-chrono-warp-back.jpg)
+- **Sounds:** each run's game-only audio (OBS Application Audio Capture) matched `ChronosphereMove` (`schrmov`, 0.74–0.75). `GenLargeWaterDie` (`gnavsina`) stayed at ≤ 0.09, the water splashes at ≤ 0.27, and `GenVehicleDie` at ≤ 0.18. So no sink, splash or death sound played.
+- **What the earlier tests got wrong:** less than thought. The first set's "click on water did nothing" was the same warp-out and return, misread from too few snapshots. The owner did not matter: enemy, Neutral and own units all came back.
 
-![Chronosphere aimed at water: bubble on the source, plain arrow over water, bubble collapses after the click, tank stays](img/naval-chrono-water-click.jpg)
+**RA2 mode (fourth run).** Same setup with `spawn.ini Ra2Mode=True`, so the spawner loads `ra2mode.mix`'s RA2 `rulesmd.ini`/`artmd.ini`. The source was four one-tank enemy teams (3 Rhinos and a Tesla tank, all spawned) and the target was open sea between the markers. The result was **the same as in YR mode**: selection bubble, warp-out bubble, the tanks reappear with sparkles on their own cells, and the superweapon is spent. Only `ChronosphereMove` played (`schrmov`, 0.72); `gnavsina` stayed at 0.08, the splashes at ≤ 0.13 and `GenVehicleDie` at ≤ 0.15.
 
-**Retest (game window in front, frame-by-frame snapshots).** After the source pick, the cursor over water was the plain arrow. A click there collapsed the source bubble, and the Tesla tank stayed on land. A control shift onto land could not be started afterwards: the cameo no longer showed Ready.
+![RA2 mode: enemy tanks warp out and come back](img/naval-chrono-warp-back-ra2.jpg)
+
+**No rules key explains it.** Every chrono-, teleport-, warp- or water-related key in `[General]`, `[AudioVisual]`, `[CombatDamage]` and the two superweapon sections matches between YR (`expandmd01.mix` `rulesmd.ini`) and RA2 mode (`ra2mode.mix` `rulesmd.ini`):
+
+- `ChronoDelay`, `ChronoReinfDelay`, `ChronoDistanceFactor`, `ChronoTrigger`, `ChronoMinimumDelay` and `ChronoRangeMinimum` (YR lines 221–227, RA2 lines 241–247);
+- `ShipSinkingWeight` (YR 412, RA2 377);
+- `SinkingSound` and `ImpactWaterSound` (YR 656–657, RA2 561–562);
+- the `Chrono*`/`Warp*` anims.
+
+The only differences are cosmetic: RA2 leaves `[ChronoSphereSpecial] Range=` blank (line 25716) and gives `[ChronoWarpSpecial]` the `CHROICON` image (line 25731). None of these keys says what happens to a unit whose destination it cannot stand on.
+
+So in this install, in both YR and RA2 mode (Ares 3.0p1, Phobos 0.4.0.2, CnCNet spawner 0.0.0.16), **a Chronosphere aimed at water returns land units to where they started**. That still conflicts with the owner's stream sighting of enemy tanks sinking. That game may have run on a different engine build: the original RA2 `game.exe`, or an Ares/Phobos version without this behaviour **[I]**.
+
+**Trigger teleports (first set):**
+
+1. Trigger action 128 "Teleport All to…" (Neutral house, waypoint on water, `FinalAlert2\FAData.ini [ActionsRA2]`) put the units on **shore cells next to the waypoint**.
+2. Trigger action 107 "Reinforcement by Chrono" did the same.
 
 **Is this Ares/Phobos or plain YR?**
 
@@ -95,7 +116,7 @@ So in this install a chaos event that "chronoshifts a tank into the sea" has **n
   - Its one water-related chrono fix (`src/Misc/Hooks.BugFixes.cpp`, lines 622–643, hook `0x51A996` `InfantryClass_PerCellProcess_KillOnImpassable`) does the opposite. It stops amphibious infantry from being killed when "Chronoshifted/Paradropped" into water, which shows that the stock engine kills infantry left on an impassable cell.
 - **CnCNet spawner source**, at the shipped version: `CnCNet-Spawner.dll` reports 0.0.0.16, [`CnCNet/yrpp-spawner` tag `v0.0.0.16`](https://github.com/CnCNet/yrpp-spawner/tree/v0.0.0.16) = `b4d919d`. Nothing about the Chronosphere, teleporting, superweapon targeting or trigger actions. Its only superweapon line copies the `Superweapons=` switch into the game options (`src/Spawner/Spawner.cpp`, line 209). Its trigger hook only fixes a crash in `TriggerTypeClass::ComputeCRC` (`src/Misc/Bugfixes.CommonCrashes.cpp`, line 28). Its `LandType` hook only keeps cell land types in sync between players (`src/Misc/Bugfixes.Desyncs.cpp`, lines 22–47).
 
-So neither the Chronosphere's refusal to target water nor the teleport triggers' move to shore comes from Ares, Phobos or the spawner. **Both are vanilla YR 1.001 behaviour.** That is an inference by elimination: the spawner-only run crashes on load, and YR's own code is not available as source, so it cannot be confirmed directly **[I]**. A plain YR 1.001 install without the CnCNet client, or a disassembly of the stock ChronoWarp targeting check, would confirm it.
+Neither the Chronosphere's warp-back nor the teleport triggers' move to shore comes from Ares, Phobos or the spawner, as far as their source shows. Ares's own `ChronoWarp::Activate` sends units to the target cell regardless of land type, and it even has a sink hook for units arriving on water. So the return to start most likely happens in the stock Teleport locomotor, which Ares hands the move to, when the destination cell is impassable for the unit. That is an inference: YR has no source and the spawner-only run crashes, so it cannot be confirmed directly **[I]**.
 
 ## 4. Shipyard dock
 
@@ -154,7 +175,7 @@ The Grizzly killed by trigger in run 4 matched `vgendiec` (0.77), the land death
 ## Open questions and implications for #225
 
 - **Sounds:** all four targeted sounds are confirmed in game. The Kirov bomb's water splash sound was not recorded; by the damage rule it is `ExplosionWaterLarge`, like the V3.
-- **Chronosphere onto water:** Ares, Phobos (`v0.4.0.2`) and the CnCNet spawner (`v0.0.0.16`) are all ruled out by their source (section 3). The refusal and the teleport-to-shore behaviour are vanilla YR by elimination. That is not directly confirmed, because a spawner-only run crashes and YR has no source to read. Only a plain YR 1.001 install or a disassembly would settle it.
+- **Chronosphere onto water:** the warp-back happens in YR and RA2 mode alike, whoever owns the units, and no rules key in either mode controls it. The stream sighting of sinking tanks is unexplained. The candidates are the original RA2 `game.exe` (not run through this spawner) or a different Ares/Phobos version. Where the warp-back happens in code (the stock Teleport locomotor, by inference) is not confirmed.
 - **Resolved:** a squid grab lasts until the ship dies, about 43 s for a Destroyer and 55 s for an Aegis at `GameSpeed=2`, scaling with Strength. `SQDG_<dir>` does not draw. The shipyard puts a new ship at offset (4, 2) from the foundation origin, facing +x (section 4).
 - **Wake colour.** No tried palette reproduces the foam; our own white ring is the recommendation.
 - **For the build:** draw the grab from `sqdg.shp` in the unit palette with the ship rocking (no tentacle art of our own needed). Drop "chronoshift into the sea" as a stock-faithful effect, or treat it as invented (our splash plus drop-and-clip). Place built ships at the yard's dock side outside the platform. Pick splash size from damage ÷ 35 (V3, missile, Kirov → `H2O_EXP1`).
@@ -168,6 +189,6 @@ The Grizzly killed by trigger in run 4 matched `vgendiec` (0.77), the land death
 - Launcher pattern: `tools/corner-cut-test/corner_cut_test.py` (`run()`, `team_type()`, `iso_map_pack()`).
 - Earlier file reading: `naval-chaos-art.md` (branch `research/naval-chaos-art`), `destroyer-art.md` (branch `research/destroyer-art`).
 - Ares source, [Ares-Developers/Ares](https://github.com/Ares-Developers/Ares) at commit `4f1d929`: `src/Misc/SWTypes/ChronoWarp.cpp`, `src/Misc/SWTypes/ChronoSphere.cpp`, `src/Ext/SWType/Body.cpp`, `src/Ext/SWType/Body.h`, `src/Ext/SWType/Hooks.cpp`, `src/Ext/SWType/Hooks.Legacy.cpp`, `src/Ext/TAction/Body.cpp`. Phobos at tag `v0.4.0.2` (`ed7fe84`, matching the installed `Phobos.dll` 0.4.0.2): `src/Ext/SWType/Hooks.cpp`, `src/Ext/TechnoType/Hooks.Teleport.cpp`, `src/Ext/TAction/Body.cpp`, `src/Misc/Hooks.BugFixes.cpp`. CnCNet spawner [CnCNet/yrpp-spawner](https://github.com/CnCNet/yrpp-spawner) at tag `v0.0.0.16` (`b4d919d`, matching the installed `CnCNet-Spawner.dll`): `src/Spawner/Spawner.cpp`, `src/Misc/Bugfixes.CommonCrashes.cpp`, `src/Misc/Bugfixes.Desyncs.cpp`.
-- Captures: `docs/research/img/naval-squid-grab.jpg`, `naval-squid-grab-start.jpg`, `naval-shipyard-exit-cell.jpg`, `naval-chrono-water-click.jpg`, `naval-wake-turn.jpg`, `naval-chrono-water-refused.jpg`, `naval-shipyard-exit.jpg`, `naval-water-hits.jpg`.
+- Captures: `docs/research/img/naval-squid-grab.jpg`, `naval-squid-grab-start.jpg`, `naval-shipyard-exit-cell.jpg`, `naval-chrono-warp-back.jpg`, `naval-chrono-warp-back-ra2.jpg`, `naval-wake-turn.jpg`, `naval-shipyard-exit.jpg`, `naval-water-hits.jpg`.
 
 **[I]** marks an inference that the captures alone do not settle.
