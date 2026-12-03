@@ -65,7 +65,7 @@ The colour a tank races in, given in join order (bots after the racers) from a f
 _Avoid_: Team colour, player colour
 
 **Finish area**:
-The marked circle of cells, three tanks wide, around a course's finish cell; a tank that enters it with no waypoints left has finished and leaves the battlefield.
+The marked circle of cells, three tanks wide, around a course's finish cell. With no waypoints left, a tank finishes on entering it and a ship as soon as its bow tip touches it; either leaves the battlefield immediately.
 _Avoid_: Finish line, goal
 
 **Finish timer**:
@@ -153,7 +153,7 @@ An effect that puts a tank instantly onto another drivable cell, such as being s
 _Avoid_: Teleport, warp, respawn
 
 **Ghosting**:
-A short, visible spell in which a tank stuck behind other tanks for too long drives through them until it stands on a free cell.
+A short, visible spell in which a tank stuck behind other tanks for too long drives through them until it stands on a free cell. A ship ghosts until its whole hull is clear of other ships; ghosting never passes through impassable terrain.
 _Avoid_: Noclip, unstuck
 
 **Audience interaction**:
