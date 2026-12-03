@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Destroyer race — throwaway prototype</title>
+<style>
+body{margin:0;background:#101820;color:#eee;font:15px system-ui}header{padding:14px 20px}h1{font-size:21px;margin:0 0 6px}p{margin:6px 0;color:#bdcbd3}nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}button,select,input{font:inherit}button,select{padding:6px 10px}main{display:grid;grid-template-columns:1fr 240px}canvas{width:100%;height:72vh;display:block;background:#050a10}aside{padding:12px;white-space:pre-line;font-variant-numeric:tabular-nums}#status{color:#8edbc7}label{white-space:nowrap}footer{padding:12px 20px;color:#bdcbd3}@media(max-width:800px){main{grid-template-columns:1fr}aside{min-height:180px}}
+</style>
+<header>
+<h1>Does a Destroyer race on open water race well?</h1>
+<p>Throwaway prototype · Tsunami · 10 ships · existing race engine, corners and cell reservations · no chaos.</p>
+<p>Watch open water first, then forced turns, then the island channel. Do turns and traffic make it worth watching? Are hull overlaps acceptable?</p>
+<nav>
+<label>Course <select id="course"><option value="open">Open water</option><option value="turns">Forced turns</option><option value="channel">Island channel</option></select></label>
+<label>Seed <input id="seed" type="number" value="7" min="0" max="4294967295" style="width:90px"></label>
+<button id="restart" disabled>Restart race</button><button id="pause" disabled>Pause</button>
+<label>Speed <select id="speed"><option value="1">1×</option><option value="3">3×</option></select></label>
+<label><input id="overview" type="checkbox">Whole battlefield</label>
+<label><input id="line" type="checkbox" checked>Ideal line + waypoints</label>
+</nav><p id="status" role="status">Reading the local install…</p>
+</header>
+<main><canvas aria-label="Destroyer race on Tsunami"></canvas><aside id="state" aria-live="off"></aside></main>
+<footer>Water only; beach, land, low bridges and bridge decks closed. Stock hull art, ~2.25× Rhino footprint. White wake rings are a sketch.
+House colours identify ships. No shipyard or chaos art, sound, editor changes, or new collision rules. This demo needs the local RA2 + YR install and the dev server; no stock assets are saved.</footer>
+<script type="module" src="./naval-prototype.ts"></script>
+</html>
