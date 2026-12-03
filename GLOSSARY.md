@@ -333,6 +333,10 @@ _Avoid_: Ground course, normal course
 A course raced by Allied Destroyers on water only; land and beach are impassable. A course is land or naval for every race run on it, never mixed.
 _Avoid_: Naval mode, game mode, sea course
 
+**Course obstacle**:
+An island or wreck the course maker places on a naval course to shape the water ships can sail through. It belongs to that course and stays fixed throughout a race, separate from the battlefield's own scenery and naval shipyards.
+_Avoid_: Hazard, buoy gate
+
 **Course file**:
 One file, `<name>.rhino-course.json`, that carries a course to an operator, with its custom map inside when it has one; the operator imports it in race setup.
 _Avoid_: Course pack, map pack, export
