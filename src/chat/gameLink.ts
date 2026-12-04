@@ -25,6 +25,8 @@ export interface Snapshot {
   countdown: number;
   /** Tanks in the race. */
   field: number;
+  /** A naval course: its racers drive ships, so the rail says "ship" (#285). Missing means land. */
+  naval?: boolean;
   /** The interactions switched on. */
   interactions: string[];
   /** The paid events switched on. */
@@ -38,7 +40,7 @@ export interface Snapshot {
 /** The snapshot of `race` now; `colours` are the course art's house colours. */
 export function snapshot(race: Race, colours: number[]): Snapshot {
   return {
-    show: !race.trial, phase: race.phase, countdown: race.phase === 'join' ? secondsLeft(race) : 0, field: race.racers.length,
+    show: !race.trial, phase: race.phase, countdown: race.phase === 'join' ? secondsLeft(race) : 0, field: race.racers.length, ...race.course.file.type === 'naval' && { naval: true },
     interactions: [...race.enabled], paid: CHAOS.filter((chaos): chaos is PaidEvent => chaos in BIG_EVENTS && race.chaos.has(chaos)), armed: armed(race),
     racers: standings(race).flatMap((s, i) => s.viewerId?.startsWith('twitch:')
       ? [{ id: s.viewerId.slice(7), place: i + 1, progress: Math.floor(s.progress * 100), colour: houseCss(colours, s.colour), finished: s.finishTime !== undefined }] : []),

@@ -1,8 +1,8 @@
 import { Container as PixiContainer, Graphics, Point, Text, type Application, type Container } from 'pixi.js';
 import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CellGrid } from '../battlefield/grid.js';
-import { spotLevel, type Cell } from '../movement/index.js';
-import { courseSlug, FACTORY_SIZE, factoryCentre, finishAreaOf, mapHash, type CourseFile, type LinePoint } from './course.js';
+import { drivable, enterable, spotLevel, type Cell } from '../movement/index.js';
+import { courseGrid, courseSlug, FACTORY_SIZE, factoryCells, factoryCentre, finishAreaOf, mapHash, type CourseFile, type LinePoint } from './course.js';
 import { exportCourse } from './courseFile.js';
 import { closestSegment, createHistory, inspectCourse, trialKey, type CourseDraft } from './editorModel.js';
 import { running, simulateRace, stopRace, TRIAL_SPEED, WAR_FACTORY, type Race } from './race.js';
@@ -31,7 +31,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       <label for="ce-name">Name</label><input id="ce-name" name="name">
       <label for="ce-author">Author</label><input id="ce-author" name="author">
       <label for="ce-link">Source link</label><input id="ce-link" name="link">
-      <span class="label">Map</span><span class="map"></span></div></section>
+      <span class="label">Map</span><span class="map"></span>
+      <span class="label" id="ce-type">Course</span><span class="type" role="radiogroup" aria-labelledby="ce-type"><label><input type="radio" name="type" value="land"> Land</label><label><input type="radio" name="type" value="naval"> Naval</label></span></div></section>
     <section><h2>Tools</h2><div class="tools">
       <button class="tool" data-mode="select" data-key="1" aria-keyshortcuts="1"><kbd aria-hidden="true">1</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 13 9-6 1-2 7z"/></svg>Select</button>
       <button class="tool" data-mode="start" data-key="2" aria-keyshortcuts="2"><kbd aria-hidden="true">2</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 21 12 12 21 3 12z"/></svg>Start cells</button>
@@ -59,7 +60,12 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   $('.map').innerHTML = '<b></b> · ';
   $('.map b').textContent = file.map;
   $('.map').append(file.source === 'shipped' ? 'custom map' : 'install map');
-  const art = new Graphics(); world.addChild(art);
+  // On a naval course, the cells a ship can't enter (war factories included), redrawn only when those change.
+  const tint = new Graphics(), art = new Graphics(); world.addChild(tint, art);
+  let tintedFor = '';
+  /** The grid the draft's course type races on: placements, clicks and the finish area follow it. */
+  const racedGrid = () => courseGrid(file, grid);
+  const showType = () => { for (const radio of panel.querySelectorAll<HTMLInputElement>('[name="type"]')) radio.checked = radio.value === (file.type ?? 'land'); };
   const area = world.getChildByLabel('finish-area') as Graphics; // main.ts's chequer, under the buildings
   const labels = new PixiContainer(); world.addChild(labels);
   let mode: 'select' | 'start' | 'finish' | 'waypoint' | 'bridge' | 'factory' | 'insert' | 'fork' = 'select', insertAt = 0, forkAt = 0;
@@ -75,7 +81,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   let typing = ''; // the text field just typed in
   const restore = (by: number) => {
     if (!history.step(file, by)) return false;
-    input('name').value = file.name; input('author').value = file.author; input('link').value = file.link;
+    input('name').value = file.name; input('author').value = file.author; input('link').value = file.link; showType();
     mode = 'select'; modes();
     return true;
   };
@@ -103,8 +109,9 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   const at = (event: PointerEvent): [number, number] | undefined => {
     const local = world.toLocal(new Point(event.clientX, event.clientY));
     let best: [number, number] = [0, 0], distance = Infinity;
+    const g = racedGrid();
     for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) {
-      if (grid.speed[y * grid.width + x]! <= 0 && grid.deck[y * grid.width + x]! < 0) continue;
+      if (!enterable(g, x, y)) continue;
       const p = xy([x, y]), d = Math.hypot((p.x - local.x) / 30, (p.y - local.y) / 15);
       if (d < distance) { distance = d; best = [x, y]; }
     }
@@ -176,8 +183,17 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       lastLine.forEach((p, i) => { const s = linePoint(p); i ? art.lineTo(s.x, s.y) : art.moveTo(s.x, s.y); });
       art.stroke({ color, width: width / world.scale.x, alpha });
     }
+    if (tintedFor !== JSON.stringify([file.type, file.factories])) {
+      tintedFor = JSON.stringify([file.type, file.factories]);
+      tint.clear();
+      const g = racedGrid(), factory = new Set(file.factories!.flatMap(([x, y]) => factoryCells(grid, { x, y })));
+      if (file.type === 'naval') for (let i = 0; i < grid.width * grid.height; i++) {
+        const x = i % grid.width, y = (i - x) / grid.width, p = toScreen(x, y, grid.level[i] ?? 0);
+        if (!drivable(g, x, y) || factory.has(i)) tint.poly([p.x, p.y, p.x + 30, p.y + 15, p.x, p.y + 30, p.x - 30, p.y + 15]).fill({ color: 0xff2020, alpha: 0.25 });
+      }
+    }
     area.clear();
-    if (file.finish) for (const i of finishAreaOf(grid, { x: file.finish[0], y: file.finish[1] })) {
+    if (file.finish) for (const i of finishAreaOf(racedGrid(), { x: file.finish[0], y: file.finish[1] })) {
       const x = i % grid.width, y = (i - x) / grid.width, p = toScreen(x, y, grid.level[i] ?? 0);
       area.poly([p.x, p.y, p.x + 30, p.y + 15, p.x, p.y + 30, p.x - 30, p.y + 15]).fill({ color: (x + y) % 2 ? 0xffffff : 0x111111, alpha: 0.6 });
     }
@@ -305,6 +321,12 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     refresh();
   };
   panel.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((tool) => tool.onclick = () => { mode = tool.dataset.mode as typeof mode; modes(); });
+  // Switching keeps every placed cell; Validation lists those that no longer fit. A land course writes no type (#285).
+  showType();
+  for (const radio of panel.querySelectorAll<HTMLInputElement>('[name="type"]')) radio.onchange = () => {
+    if (radio.value === 'naval') file.type = 'naval'; else delete file.type;
+    refresh();
+  };
   for (const key of ['name', 'author', 'link'] as const) input(key).oninput = () => { file[key] = input(key).value; typing = key; refresh(); };
   input('undo').onclick = () => restore(-1);
   input('redo').onclick = () => restore(1);
@@ -425,9 +447,8 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
   input('place-cell').onclick = () => {
     const x = Number(input('cell-x').value), y = Number(input('cell-y').value);
     if (!input('cell-x').value || !input('cell-y').value || !Number.isInteger(x) || !Number.isInteger(y) ||
-      x < 0 || y < 0 || x >= grid.width || y >= grid.height ||
-      (grid.speed[y * grid.width + x]! <= 0 && grid.deck[y * grid.width + x]! < 0)) {
-      $('.saved').textContent = 'Enter a drivable cell within the map bounds.'; return;
+      !enterable(racedGrid(), x, y)) {
+      $('.saved').textContent = `Enter a ${file.type === 'naval' ? 'water' : 'drivable'} cell within the map bounds.`; return;
     }
     place([x, y]);
   };

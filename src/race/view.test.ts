@@ -6,7 +6,7 @@ it('labels only bridges in play in course order, beside their decks and huts, ev
   const grid: CellGrid = {
     width: 10, height: 10, land: Array(100).fill('Clear'), speed: Array(100).fill(1),
     level: Array(100).fill(0), ramp: Array(100).fill(0), blocked: Array(100).fill(false),
-    deck: Array(100).fill(-1), bridge: Array(100).fill(-1),
+    deck: Array(100).fill(-1), deckSpeed: 1, float: { speed: Array(100).fill(0), deckSpeed: 0 }, bridge: Array(100).fill(-1),
     bridges: [{ kind: 'low', cells: [22, 23] }, { kind: 'low', cells: [55] },
       { kind: 'high', cells: [66, 67], huts: [{ x: 8, y: 6 }] }],
   };

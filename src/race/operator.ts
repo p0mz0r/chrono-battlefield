@@ -103,7 +103,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   const select = root.querySelector<HTMLSelectElement>('[name=course]')!;
   const fill = () => {
     select.replaceChildren(new Option('Random course', 'random'));
-    for (const [id, file] of Object.entries(courses)) select.add(new Option(`${file.name} · ${file.map} · ~${estimatedSeconds(file)} s${id.startsWith('imported/') ? ' · imported' : ''}`, id));
+    for (const [id, file] of Object.entries(courses)) select.add(new Option(`${file.name} · ${file.map} · ~${estimatedSeconds(file)} s${file.type === 'naval' ? ' · naval' : ''}${id.startsWith('imported/') ? ' · imported' : ''}`, id));
     select.value = choices.course || current;
     if (!select.value) select.value = current;
   };

@@ -32,6 +32,12 @@ describe('the rail', () => {
       .toEqual({ state: 'join', countdown: 23, field: 6, max: 10, shared: true, join: true });
   });
 
+  it('says ship rather than tank on a naval course, in the join window and the race (#285)', () => {
+    expect(rail(heard({ phase: 'join', naval: true }), '42', undefined, 1000)).toMatchObject({ state: 'join', naval: true });
+    expect(rail(heard({ naval: true }), '42', undefined, 1000)).toMatchObject({ state: 'race', naval: true });
+    expect(rail(heard({ phase: 'join' }), '42', undefined, 1000)).not.toHaveProperty('naval');
+  });
+
   it('knows when the viewer has not shared identity, so the card can say Twitch will ask', () => {
     expect(rail(heard({ phase: 'join', countdown: 23, field: 6 }), null, undefined, 1000)).toMatchObject({ state: 'join', shared: false, join: true });
     expect(rail(heard(), null, undefined, 1000)).toMatchObject({ state: 'race', shared: false });

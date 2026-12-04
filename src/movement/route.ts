@@ -26,12 +26,16 @@ export interface CellGrid {
   readonly blocked: ArrayLike<boolean>;
   /** High-bridge deck level (cell level + 4), or -1. */
   readonly deck: ArrayLike<number>;
+  /** Speed on a high-bridge deck (rulesmd `[Road]` for the grid's SpeedType); 1 when absent, 0 closes every deck. */
+  readonly deckSpeed?: number;
   /** Imported bridge run index, when available. */
   readonly bridge?: ArrayLike<number>;
 }
 
-/** rulesmd `[Road] Track=100%`: the speed on a high-bridge deck. */
-const DECK_SPEED = 1;
+const deckSpeed = (g: CellGrid) => g.deckSpeed ?? 1;
+
+/** True if a tank can be on (x, y) at all: its ground, or an open high-bridge deck above it. */
+export const enterable = (g: CellGrid, x: number, y: number) => drivable(g, x, y) || (inside(g, x, y) && g.deck[y * g.width + x]! >= 0 && deckSpeed(g) > 0);
 
 /** Steps for the 8 facings, RA1 order: 0 = north (-y), clockwise. */
 export const STEPS: readonly Cell[] = [
@@ -77,7 +81,7 @@ export function floorLevel(g: CellGrid, fx: number, fy: number): number {
 
 /** Speed fraction a tank drives at into a spot. */
 export function spotSpeed(g: CellGrid, s: Spot): number {
-  return s.deck ? DECK_SPEED : g.speed[s.y * g.width + s.x]!;
+  return s.deck ? deckSpeed(g) : g.speed[s.y * g.width + s.x]!;
 }
 
 /** Same level, or one level apart with the lower spot on a ramp (a deck is flat). */
@@ -96,7 +100,7 @@ export function stepTo(g: CellGrid, from: Spot, face: number): Spot | undefined 
   if (!inside(g, x, y)) return undefined;
   const i = y * g.width + x, j = from.y * g.width + from.x;
   const level = spotLevel(g, from), ramp = from.deck ? 0 : g.ramp[j]!;
-  if (g.deck[i]! >= 0 && climbable(level, ramp, g.deck[i]!, 0)) return { x, y, deck: true };
+  if (g.deck[i]! >= 0 && deckSpeed(g) > 0 && climbable(level, ramp, g.deck[i]!, 0)) return { x, y, deck: true };
   if (drivable(g, x, y) && climbable(level, ramp, g.level[i]!, g.ramp[i]!)) return { x, y, deck: false };
   return undefined;
 }

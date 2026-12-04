@@ -7,7 +7,7 @@ const bytes = new TextEncoder().encode('map');
 const grid: CellGrid = {
   width: 12, height: 12, land: Array(144).fill('Clear'), speed: Array(144).fill(1),
   level: Array(144).fill(0), ramp: Array(144).fill(0), blocked: Array(144).fill(false),
-  deck: Array(144).fill(-1), bridge: Array(144).fill(-1), bridges: [],
+  deck: Array(144).fill(-1), deckSpeed: 1, float: { speed: Array(144).fill(1), deckSpeed: 0 }, bridge: Array(144).fill(-1), bridges: [],
 };
 const file = (): CourseFile => ({
   name: 'Loop', map: 'test.map', mapHash: mapHash(bytes), source: 'install', author: 'Westwood', link: '',
@@ -160,4 +160,15 @@ it('gives C and the digits to the camera while a trial race is going, and the di
   expect(trialKey({ trial: true, phase: 'results' }, '1')).toBeUndefined();
   expect(trialKey({ trial: true, phase: 'results' }, 'c')).toBeUndefined();
   expect(trialKey({ trial: false, phase: 'racing' }, '1')).toBeUndefined();
+});
+
+it('lists the cells a ship cannot enter when the course turns naval, keeping every one, and none once it is land again', () => {
+  const water: CellGrid = { ...grid, float: { speed: Array(144).fill(1), deckSpeed: 0 } };
+  water.float.speed[1 * 12 + 1] = 0; // start 1 on a beach
+  water.float.speed[9 * 12 + 9] = 0; // waypoint 2 on an island
+  const draft = { ...file(), type: 'naval' as const }, placed = JSON.stringify(draft);
+  expect(inspectCourse(draft, bytes, water).errors).toEqual(['Start 1 is not drivable.', 'Waypoint 2 is not drivable.', 'Course "Loop": 9,9 can\'t be reached from 9,2']);
+  expect(JSON.stringify(draft)).toBe(placed);
+  delete (draft as CourseDraft).type;
+  expect(inspectCourse(draft, bytes, water).errors).toEqual([]);
 });
