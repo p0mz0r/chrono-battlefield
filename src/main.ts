@@ -11,8 +11,8 @@ import { floorLevel, LEPTONS_PER_CELL, spotLevel, STEPS, tankCell, TICK_HZ, type
 import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load.js';
 import { BRIDGE_ACTOR } from './race/bridge.js';
 import { sequenceFrame } from './ra2/render/sequence.js';
-import { desolatorFrame } from './assets/rhino.js';
-import { loadSounds } from './audio.js';
+import { desolatorFrame, SHIP_FOOTPRINT_PX } from './assets/rhino.js';
+import { loadSounds, SHIP_CUES } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
@@ -150,7 +150,7 @@ async function main() {
   } : readInstall;
   progress('Loading the battlefield…');
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, ivan, engineer, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, ships, shipShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, ivan, engineer, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -337,9 +337,15 @@ async function main() {
   // The Rhinos: one view per racer once its tank is on the start grid, labelled with its name.
   // One Rhino per house colour; a racer drives the one its join order gave it.
   const rhinoTex = await Promise.all(rhinos.map(async (t) => ({ body: await frameTextures(t.body), turret: await frameTextures(t.turret) })));
+  // On a naval course each racer sails an Allied Destroyer instead: hull only, flat on the water, with a wake. The editor's
+  // trial race can switch course type, so each frame picks the look of the race's course.
+  const shipTex = await Promise.all(ships.map((s) => frameTextures(s)));
   // The shadow's origin goes on the hull's, which is about the hull frame's centre.
-  const shadowTex = await frameTextures(rhinoShadow), hull = rhinos[0]!.body;
-  const shadowAt = { x: hull.origin![0] - hull.spriteWidth / 2, y: hull.origin![1] - hull.spriteHeight / 2 };
+  const look = async (hull: CachedSprite, shadow: CachedSprite, body: (r: Racer) => Texture[]) => ({ body, shadowTex: await frameTextures(shadow),
+    shadowAnchor: [shadow.origin![0] / shadow.spriteWidth, shadow.origin![1] / shadow.spriteHeight] as const,
+    shadowAt: { x: hull.origin![0] - hull.spriteWidth / 2, y: hull.origin![1] - hull.spriteHeight / 2 } });
+  const looks = { land: await look(rhinos[0]!.body, rhinoShadow, (r) => rhinoTex[r.colour]!.body), naval: await look(ships[0]!, shipShadow, (r) => shipTex[r.colour]!) };
+  let naval = false, { body: hullTex, shadowTex, shadowAnchor, shadowAt } = looks.land;
   const colourOf = (r: Racer) => rhinos[r.colour]!.rgb;
   // Labels sit on their own layer over everything, at a constant screen size: number chips zoomed out, names zoomed in.
   const tags = new Container();
@@ -351,8 +357,7 @@ async function main() {
       const body = new Sprite(rhinoTex[0]!.body[0]), turret = new Sprite(rhinoTex[0]!.turret[0]);
       body.anchor.set(0.5);
       turret.anchor.set(0.5);
-      const shadow = new Sprite(shadowTex[0]);
-      shadow.anchor.set(rhinoShadow.origin![0] / rhinoShadow.spriteWidth, rhinoShadow.origin![1] / rhinoShadow.spriteHeight);
+      const shadow = new Sprite();
       shadows.addChild(shadow);
       const label = new Text({ text: r.name, style: { fill: readable(colourOf(r)), fontSize: 20, fontWeight: '700', fontFamily: 'Segoe UI, sans-serif', stroke: { color: 0x000000, width: 4 } } });
       label.anchor.set(0.5, 1);
@@ -406,7 +411,9 @@ async function main() {
       for (const [r, v] of views) v.prev = { x: r.tank!.x, y: r.tank!.y };
       tickRace(race);
     }
-    for (const cue of race.sounds.splice(0)) sounds.play(cue);
+    naval = race.course.file.type === 'naval';
+    ({ body: hullTex, shadowTex, shadowAnchor, shadowAt } = naval ? looks.naval : looks.land);
+    for (const cue of race.sounds.splice(0)) sounds.play(naval ? SHIP_CUES[cue] ?? cue : cue);
     for (const [r, v] of views) if (!race.racers.includes(r)) { // a new race
       v.view.destroy({ children: true });
       v.tag.destroy({ children: true });
@@ -464,10 +471,12 @@ async function main() {
       // The prerender's frame 0 looks along -x (screen up-left); movement facing 0 is -y (up-right).
       const f = (Math.round(tank.facing / 2048) + 8) % 32;
       // ponytail: snaps to the new tilt; RA2 blends over 3 frames, cross-fade two sprites if the snap shows on stream.
-      const tilt = tankTilt(fx, fy, on), tex = rhinoTex[r.colour]!, frame = tilt * FACING_COUNT + f;
-      body.texture = tex.body[frame]!;
-      turret.texture = tex.turret[frame]!;
+      const tilt = naval ? 0 : tankTilt(fx, fy, on), frame = tilt * FACING_COUNT + f;
+      body.texture = hullTex(r)[frame]!;
+      turret.visible = !naval;
+      if (!naval) turret.texture = rhinoTex[r.colour]!.turret[frame]!;
       shadow.texture = shadowTex[frame]!;
+      shadow.anchor.set(...shadowAnchor);
       const stunned = r.stunUntil > race.frame, shielded = r.shieldUntil > race.frame, boosted = r.boostUntil > race.frame;
       body.tint = turret.tint = shielded ? 0x404040 : stunned ? 0xff6030 : boosted ? 0x60ff60 : 0xffffff;
       fire.visible = stunned; // burning until the stun ends
@@ -475,6 +484,9 @@ async function main() {
       effects.clear();
       if (r.immunityUntil > race.frame && !stunned) effects.circle(0, -5, 25).stroke({ color: 0xffc030, width: 1, alpha: 0.8 });
       if (r.protectedUntil > race.frame) effects.circle(0, -5, 28).stroke({ color: 0xff55ff, width: 1, alpha: 0.7 });
+      // A ship's wake: a white ring on the water round its hull, brighter the faster it sails (our own, not the stock WAKE1).
+      const sailed = Math.hypot(tank.x - prev.x, tank.y - prev.y) / LEPTONS_PER_CELL * TICK_HZ;
+      if (naval && sailed > 0.05) effects.ellipse(0, 0, SHIP_FOOTPRINT_PX * 0.6, SHIP_FOOTPRINT_PX * 0.3).stroke({ color: 0xffffff, width: 3, alpha: Math.min(0.8, sailed / 4) });
       const lvl = tankLevel(fx, fy, on), p = toScreen(fx, fy, lvl);
       // Dust kicked up where the throw has been, under the hull, settling as it slows.
       for (let k = 2; thrown < 1 && k <= 5; k++) {

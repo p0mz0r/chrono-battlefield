@@ -17,7 +17,11 @@ const EVENTS = {
   desolatorVoice: ['DesolatorSelect', 'DesolatorAttackCommand', 'DesolatorMove'], desolatorDeploy: 'DesolatorDeploy',
   droneOut: 'TerrorDroneMove', droneLatch: 'TerrorDroneAttack',
   magnetronVoice: ['MagnetronSelect', 'MagnetronAttackCommand'], magnetronBeam: 'MagnetronAttack',
+  // The Allied Destroyer's own (rulesmd [DEST] VoiceSelect, its 155mm Report), played in place of the Rhino's on a naval course.
+  shipReady: 'GenAllWaterSelect', shipCannon: 'DestroyerAttack',
 } as const;
+/** A naval course plays a ship's cue in place of each Rhino cue named here. */
+export const SHIP_CUES: Record<string, Cue> = { ready: 'shipReady', cannon: 'shipCannon' };
 /** Seconds a cue is cut at: the siren stops as the nuke lands (race NUKE_FALL). */
 const CUTS: Partial<Record<Cue, number>> = { nukeSiren: NUKE_FALL, bridgeTick: BRIDGE_ACTOR.fuse };
 
