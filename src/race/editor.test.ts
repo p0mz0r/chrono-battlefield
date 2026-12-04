@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CellGrid } from '../battlefield/grid.js';
-import { mapHash, type CourseFile } from './course.js';
+import { mapHash, type CourseFile, type CourseObstacle } from './course.js';
 import { closestSegment, createHistory, freeMapName, inspectCourse, mapUpload, trialKey, type CourseDraft } from './editorModel.js';
 
 const bytes = new TextEncoder().encode('map');
@@ -36,6 +36,8 @@ it('places a war factory only where its 5×3 foundation has room: flat clear gro
   open.blocked[13 * 20 + 10] = true; // a tree under the sixth
   open.blocked[5 * 20 + 5] = true; // a tree on the seventh's door, the cell east of its middle
   expect(inspectCourse(draft, bytes, open).errors).toEqual([
+    // The start check drives the course's own grid, so starts walled in under the third factory can't leave.
+    'Start 2 cannot reach the course.', 'Start 3 cannot reach the course.', 'Start 4 cannot reach the course.',
     'War factory 2 overlaps another.', 'War factory 3 is on the course.' /* the start grid */, 'War factory 4 does not fit on the map.',
     'War factory 5 needs flat ground.', 'War factory 6 needs clear drivable ground.', 'War factory 7 needs a clear way out on its east side.',
     'War factory 8 needs a clear way out on its east side.', // its door is the first factory's foundation
@@ -204,5 +206,46 @@ describe('a naval course', () => {
     // Widened into a basin where it bends, the channel is sailable.
     const turning = sea((x, y) => basins(x, y) || (x === 5 && y < 16) || (y === 15 && x >= 5) || (x >= 3 && x <= 7 && y >= 13 && y <= 17));
     expect(inspectCourse({ ...naval(), waypoints: [] }, bytes, turning).errors).toEqual([]);
+  });
+});
+
+describe('course obstacles (#289)', () => {
+  // A 40×40 sea with a wall down x = 20, but for a gap at y = 18–21. A reef blocks its whole 2×2, a bar its 1×4; the wreck only its middle row.
+  const N = 40, sea = (): CellGrid => {
+    const g: CellGrid = { ...grid, width: N, height: N, land: Array(N * N).fill('Water'), speed: Array(N * N).fill(0), level: Array(N * N).fill(0), ramp: Array(N * N).fill(0),
+      blocked: Array(N * N).fill(false), deck: Array(N * N).fill(-1), float: { speed: Array(N * N).fill(1), deckSpeed: 0 }, bridge: Array(N * N).fill(-1), bridges: [] };
+    for (let y = 0; y < N; y++) if (y < 18 || y > 21) g.blocked[y * N + 20] = true;
+    g.obstacles = {
+      reef: { name: 'Reef', cells: [[0, 0], [1, 0], [0, 1], [1, 1]], blocked: [[0, 0], [1, 0], [0, 1], [1, 1]] },
+      bar: { name: 'Bar', cells: [[0, 0], [0, 1], [0, 2], [0, 3]], blocked: [[0, 0], [0, 1], [0, 2], [0, 3]] },
+      arizona: { name: 'USS Arizona wreck', cells: Array.from({ length: 18 }, (_, i) => [i % 3, Math.floor(i / 3)] as [number, number]), blocked: [[0, 3], [1, 3], [2, 3]] },
+    };
+    return g;
+  };
+  const across = (obstacles: CourseObstacle[]): CourseFile => ({ ...file(), type: 'naval', waypoints: [], laps: [], finish: [34, 34], obstacles,
+    startGrid: [2, 6, 10, 14, 18].flatMap((x) => [[x, 3], [x, 8]] as [number, number][]) });
+
+  it('blocks only the Arizona wreck\'s three blocked cells for the race', () => {
+    const { course, errors } = inspectCourse(across([{ kind: 'arizona', at: [28, 6] }]), bytes, sea());
+    expect(errors).toEqual([]);
+    const blocked = Array.from(course!.grid.blocked).flatMap((b, i) => b && i % N !== 20 ? [[i % N, Math.floor(i / N)]] : []);
+    expect(blocked).toEqual([[28, 9], [29, 9], [30, 9]]);
+  });
+
+  it('refuses an obstacle on land or over a waypoint', () => {
+    const g = sea();
+    g.land[30 * N + 3] = 'Beach';
+    const draft = { ...across([{ kind: 'reef', at: [2, 29] }, { kind: 'reef', at: [29, 25] }]), waypoints: [[30, 26]] as [number, number][] };
+    expect(inspectCourse(draft, bytes, g).errors).toContain('Obstacle 1 must be on open water.');
+    expect(inspectCourse(draft, bytes, g).errors).toContain('Obstacle 2 covers a start cell, waypoint, fork cell, the finish or a war factory.');
+  });
+
+  it('fails validation when an obstacle cuts every route to the finish', () => {
+    expect(inspectCourse(across([]), bytes, sea()).errors).toEqual([]);
+    expect(inspectCourse(across([{ kind: 'bar', at: [20, 18] }]), bytes, sea()).errors).toEqual([`Course "Loop": 34,34 can't be reached from 2,3`]);
+  });
+
+  it('keeps obstacles off a land course', () => {
+    expect(inspectCourse({ ...across([{ kind: 'reef', at: [30, 2] }]), type: 'land' }, bytes, sea()).errors).toContain('Obstacles belong to a naval course.');
   });
 });

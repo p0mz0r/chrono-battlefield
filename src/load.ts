@@ -1,6 +1,7 @@
 import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderShips, prerenderTank, type RhinoArt } from './assets/rhino.js';
 import type { Battlefield } from './battlefield/import.js';
 import { buildingImage, type ObjectImage } from './battlefield/objects.js';
+import type { ObstacleImage } from './battlefield/obstacles.js';
 import { Stock } from './battlefield/stock.js';
 import { importBattlefield } from './battlefield/import.js';
 import { CHUNK, type Terrain, type TerrainChunk } from './battlefield/terrain.js';
@@ -14,9 +15,10 @@ export type Sprite = Pick<ConvertedSprite, 'atlasWidth' | 'atlasHeight' | 'sprit
 
 /** A course's import output as cached: every image a lossless WebP, decoded only into GPU textures. */
 export interface CourseArt {
-  battlefield: Omit<Battlefield, 'terrain' | 'images'> & {
+  battlefield: Omit<Battlefield, 'terrain' | 'images' | 'obstacleImages'> & {
     terrain: Omit<Terrain, 'chunks'> & { chunks: (Omit<Encoded<TerrainChunk>, 'depth'> & { depth: Blob })[] };
     images: Encoded<ObjectImage>[];
+    obstacleImages: Record<string, Encoded<ObstacleImage>>;
   };
   /** A Rhino per house colour, indexed by `Racer.colour`, with the colour as 0xRRGGBB. */
   rhinos: (Tank & { rgb: number })[];
@@ -86,7 +88,7 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
   const art = await cachedImport<CourseArt>(importStore, read, `${mapPath}#${crc32(mapBytes).toString(16)}`, async () => {
     cached = false;
     const vfs = await mountTheater(read, map.theater);
-    const { terrain, images, ...rest } = await importBattlefield(readMapOnce, mapPath, vfs);
+    const { terrain, images, obstacleImages, ...rest } = await importBattlefield(readMapOnce, mapPath, vfs);
     // The browser encodes WebP off the main thread, so each encode starts at once and runs while the next art prerenders.
     // Terrain chunks (16 MB of pixels each) go three at a time, so only a few chunks' encoder buffers are alive at once.
     let next = 0;
@@ -124,10 +126,11 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       warFactory: (async () => { const { rgba, ...image } = buildingImage(new Stock(map, vfs), 'NAWEAP'); return { ...image, image: await webp(rgba, image.width, image.height) }; })(),
       drone: sprite(prerenderAnim(vfs, 'dron', map.theater)),
       images: encoded,
+      obstacleImages: (async () => Object.fromEntries(await Promise.all(Object.entries(obstacleImages).map(async ([kind, { rgba, ...i }]) => [kind, { ...i, image: await webp(rgba, i.width, i.height) }] as const))))(),
     });
     await chunksDone;
-    const { images: objectImages, ...sprites } = art;
-    return { battlefield: { ...rest, terrain: { ...terrain, chunks }, images: objectImages }, ...sprites };
+    const { images: objectImages, obstacleImages: encodedObstacles, ...sprites } = art;
+    return { battlefield: { ...rest, terrain: { ...terrain, chunks }, images: objectImages, obstacleImages: encodedObstacles }, ...sprites };
   });
   return { map, mapBytes, art, cached };
 }

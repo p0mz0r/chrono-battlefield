@@ -1,6 +1,7 @@
 import type { Vfs } from '../ra2/index.js';
 import { loadMap, mountTheater, type ReadFile } from '../ra2/mount.js';
 import { buildGrid, type CellGrid } from './grid.js';
+import { obstacleKinds, type ObstacleImage } from './obstacles.js';
 import { placeObjects, type ObjectImage, type PlacedObject } from './objects.js';
 import { Stock } from './stock.js';
 import { bakeTerrain, tileLookup, type Terrain } from './terrain.js';
@@ -12,6 +13,8 @@ export interface Battlefield {
   images: ObjectImage[];
   objects: PlacedObject[];
   grid: CellGrid;
+  /** Each course obstacle kind's art (`grid.obstacles` has its footprint). */
+  obstacleImages: Record<string, ObstacleImage>;
   /** Parts of the map that were dropped: units, rule overrides. */
   warnings: string[];
 }
@@ -60,5 +63,6 @@ export async function importBattlefield(read: ReadFile, path: string, mounted?: 
   });
   if (overrides.length) warnings.push(`ignored rule overrides: ${overrides.join(', ')}`);
 
-  return { theater, terrain, images, objects, grid: buildGrid(stock, tileLookup(stock)), warnings };
+  const { kinds, images: obstacleImages } = obstacleKinds(stock);
+  return { theater, terrain, images, objects, grid: { ...buildGrid(stock, tileLookup(stock)), obstacles: kinds }, obstacleImages, warnings };
 }

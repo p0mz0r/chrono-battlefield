@@ -122,3 +122,17 @@ describeInstall('the naval grid on the install (#285)', () => {
     for (const b of low) for (const i of b.cells) expect(drivable(naval, i % ocean.width, Math.floor(i / ocean.width))).toBe(false);
   }, 60_000);
 });
+
+describeInstall('course obstacles on the install (#289)', () => {
+  it('blocks only the Arizona wreck\'s row (0,3)–(2,3) of its 3×6 template, offered on temperate only, and islands on every theater with shores', async () => {
+    const { grid, obstacleImages } = await importBattlefield(readFromDir, 'Tsunami.mmx');
+    const arizona = grid.obstacles!['arizona']!;
+    expect(arizona.cells).toHaveLength(18);
+    expect(arizona.blocked).toEqual([[0, 3], [1, 3], [2, 3]]);
+    expect(obstacleImages['arizona']!.width).toBeGreaterThan(0);
+    // An island is all shoreline: its every cell is land or beach.
+    expect(grid.obstacles!['island-small']!.blocked).toHaveLength(16);
+    expect(Object.keys((await importBattlefield(readFromDir, 'HighExpR.yro')).grid.obstacles!)).toEqual(['island-small', 'island-long', 'island-tall']);
+    expect((await importBattlefield(readFromDir, 'MoonPatr.yro')).grid.obstacles).toEqual({});
+  }, 60_000);
+});
