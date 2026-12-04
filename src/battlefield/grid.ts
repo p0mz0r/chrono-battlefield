@@ -16,6 +16,7 @@ export interface Bridge {
   /** Runtime state while this bridge is in play. */
   huts?: { x: number; y: number }[];
   destroyed?: boolean;
+  /** The cells' speeds before it went down, on the grid that knocked it down (land or naval: they share this object). */
   intactSpeed?: number[];
   changedAt?: number;
 }
@@ -172,8 +173,13 @@ export function buildGrid(stock: Stock, tileAt: (t: IsoTile) => TmpTile | undefi
  * The grid a naval course races on (#285): `grid` with its `Float=` speeds, so only water is open. Ships sail under a
  * high bridge (`Float=` Road is 0, so its deck is closed); an intact low bridge is Road, a wall across the water.
  * Every other array is shared, but a low bridge going down or back up writes only the naval grid's own `speed`.
+ * `bridges` is shared too: a bridge's `destroyed` and `intactSpeed` belong to whichever grid knocked it down, so stand
+ * every bridge back up before racing on the other grid (`standBridges` in `race/race.ts`).
  */
 export const navalGrid = <G extends Pick<CellGrid, 'float'>>(grid: G): G => ({ ...grid, ...grid.float });
+
+/** A naval grid's speed for an open channel, where a low bridge went down: rulesmd `[Water] Float=100%` (docs/naval-course-spec.md §2). */
+export const WATER = 1;
 
 /** A building's foundation in cells from artmd `Foundation=WxH` (`Custom` uses `Foundation.X/Y`). */
 export function foundation(stock: Stock, type: string): [number, number] {
