@@ -247,6 +247,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     $('.start-count').classList.toggle('incomplete', file.startGrid.length < 10);
     $('.waypoint-count').textContent = String(file.waypoints.length);
     $('.bridge-count').textContent = String(file.bridges.length);
+    // A naval course plays only low bridges (#290): with none on the map, there's no Bridge command to set up.
+    $<HTMLButtonElement>('[data-mode="bridge"]').disabled = !grid.bridges.some((b) => file.type !== 'naval' || b.kind === 'low');
     // Ten slots: clicking one picks the cell the next map click places; × takes a placed cell out.
     $('.starts').replaceChildren(...Array.from({ length: 10 }, (_, i) => {
       const p = file.startGrid[i];

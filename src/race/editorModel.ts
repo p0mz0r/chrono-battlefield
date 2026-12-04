@@ -1,6 +1,7 @@
 import type { CellGrid } from '../battlefield/grid.js';
 import { drivable, findRoute, hullFits, hullsOverlap, SHIP_HULL, spotSpeed, STEPS, type Cell } from '../movement/index.js';
 import { courseGrid, FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, obstacleCells, startFacing, type Course, type CourseFile, type LinePoint } from './course.js';
+import { WATER } from './bridge.js';
 import type { Race } from './race.js';
 
 /** The editor's working copy: a new course has no finish until the course maker places one. */
@@ -66,6 +67,7 @@ export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, mapGrid: Ce
     if (!valid(p) || grid.bridge[index(p)]! < 0) { errors.push(`B${n + 1} is not a bridge.`); continue; }
     const id = grid.bridge[index(p)]!;
     if (chosen.has(id)) errors.push(`B${n + 1} repeats a bridge.`);
+    if (file.type === 'naval' && grid.bridges[id]!.kind === 'high') errors.push(`B${n + 1} is a high bridge: ships sail under it, so it can't be in play.`);
     chosen.add(id);
   }
   try {
@@ -79,7 +81,8 @@ export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, mapGrid: Ce
       seconds += Math.hypot(b.x - a.x, b.y - a.y) * 256 / (Math.floor(6 * 256 / 100) * 1.6 * 30 * spotSpeed(grid, { x: Math.floor(b.x), y: Math.floor(b.y), deck: b.deck })) * 1.15;
     }
     errors.push(...factoryErrors(file, grid), ...obstacleErrors(file, mapGrid), ...(file.type === 'naval' ? shipErrors(course, mapGrid) : []));
-    return { errors, course, seconds, suggestedBridges: crossedBridges(grid, [course.line, ...[...course.forks.values()].map((fork) => fork.line)]) };
+    const suggestedBridges = file.type === 'naval' ? shortcuts(file, bytes, mapGrid, course) : crossedBridges(grid, [course.line, ...[...course.forks.values()].map((fork) => fork.line)]);
+    return { errors, course, seconds, suggestedBridges };
   } catch (error) {
     errors.push((error as Error).message, ...factoryErrors(file, grid), ...obstacleErrors(file, mapGrid));
     return { errors, suggestedBridges: [] };
@@ -228,6 +231,29 @@ function crossedBridges(grid: CellGrid, lines: readonly (readonly LinePoint[])[]
     }
   }
   return crossed;
+}
+
+/**
+ * One cell of each low bridge whose collapse shortens a naval course's ideal line (#290), ordered by where the shortened line
+ * crosses it. Every race starts with them all standing (an intact low bridge is a wall across the water), so each is a shortcut
+ * chat can open. Each is opened in turn on `mapGrid`'s water speeds, which the course grid shares, then closed again.
+ */
+// ponytail: re-traces the course once per low bridge on every inspection; cache like `shipErrors` if editing a many-bridged map lags.
+function shortcuts(file: CourseFile, bytes: Uint8Array, mapGrid: CellGrid, course: Course): [number, number][] {
+  const speed = mapGrid.float!.speed, w = mapGrid.width, found: [number, [number, number]][] = [];
+  for (const [id, bridge] of mapGrid.bridges.entries()) {
+    if (bridge.kind !== 'low') continue;
+    const intact = bridge.cells.map((i) => speed[i]!);
+    for (const i of bridge.cells) speed[i] = WATER;
+    try {
+      const { line, along, length } = loadCourse(file, bytes, mapGrid);
+      const at = line.findIndex((p) => mapGrid.bridge[Math.floor(p.y) * w + Math.floor(p.x)] === id);
+      if (length < course.length - 1e-6 && at >= 0) found.push([along[at]!, [Math.floor(line[at]!.x), Math.floor(line[at]!.y)]]);
+    } finally {
+      bridge.cells.forEach((i, n) => { speed[i] = intact[n]!; });
+    }
+  }
+  return found.sort((a, b) => a[0] - b[0]).map(([, cell]) => cell);
 }
 
 /** Whether cells `from` and `to` connect through drivable ground beside the bridge, i.e. without crossing it. */

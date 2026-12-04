@@ -207,6 +207,35 @@ describe('a naval course', () => {
     const turning = sea((x, y) => basins(x, y) || (x === 5 && y < 16) || (y === 15 && x >= 5) || (x >= 3 && x <= 7 && y >= 13 && y <= 17));
     expect(inspectCourse({ ...naval(), waypoints: [] }, bytes, turning).errors).toEqual([]);
   });
+
+  describe('bridges (#290)', () => {
+    // A wall down x = 12, open at y = 20–22. Low bridges A (y = 3–5) and B (y = 14–16) span gaps in it; C stands in a corner
+    // of land; a high bridge H crosses the start basin.
+    const strait = () => {
+      const g = sea((x, y) => x !== 12 || (y >= 20 && y <= 22));
+      const add = (kind: 'low' | 'high', cells: [number, number][]) => {
+        const id = g.bridges.length, at = cells.map(([x, y]) => y * 24 + x);
+        for (const i of at) { g.bridge[i] = id; if (kind === 'high') g.deck[i] = 4; }
+        g.bridges.push({ kind, cells: at });
+      };
+      add('low', [[12, 14], [12, 15], [12, 16]]); // B, first in the map
+      add('low', [[12, 3], [12, 4], [12, 5]]); // A
+      add('low', [[23, 0]]); // C
+      add('high', [[6, 9], [7, 9], [8, 9]]); // H
+      return g;
+    };
+
+    it('suggests the low bridges whose collapse shortens the line, ordered by where the shortcut joins it', () => {
+      const g = strait(), before = JSON.stringify(g);
+      expect(inspectCourse(naval(), bytes, g).suggestedBridges).toEqual([[12, 3], [12, 14]]);
+      expect(JSON.stringify(g)).toBe(before); // every bridge left standing
+    });
+
+    it('refuses a high bridge in play', () => {
+      expect(inspectCourse({ ...naval(), bridges: [[12, 3], [7, 9]] }, bytes, strait()).errors)
+        .toEqual(['B2 is a high bridge: ships sail under it, so it can\'t be in play.']);
+    });
+  });
 });
 
 describe('course obstacles (#289)', () => {

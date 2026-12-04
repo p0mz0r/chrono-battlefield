@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { addTank, createField, findRoute, moveTank, orderMove, type Tank } from '../movement/index.js';
-import type { CellGrid } from '../battlefield/grid.js';
-import { destroyBridge, repairBridge } from './bridge.js';
+import { addTank, createField, findRoute, hullFits, moveTank, orderMove, poseOf, SHIP_HULL, type Tank } from '../movement/index.js';
+import { hullCells } from '../movement/hull.js';
+import { navalGrid, type CellGrid } from '../battlefield/grid.js';
+import { destroyBridge, repairBridge, repairChannel } from './bridge.js';
 import { loadCourse, mapHash, type CourseFile } from './course.js';
 import { chat, createRace, endRace, openJoinWindow, tickRace } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
@@ -203,5 +204,56 @@ describe('bridges in play', () => {
     expect(g.deck[5 * g.width + 2]).toBe(4);
     expect(race.bridgeActions).toEqual([]);
     expect(race.sounds).not.toContain('bridgeTick');
+  });
+});
+
+describe('bridges on a naval course (#290)', () => {
+  /** Two basins either side of a land wall down x = 6–7, joined by a low bridge at y = 3–5 and, with `detour`, by open water at y = 8–10. */
+  const strait = (detour: boolean) => {
+    const rows = Array.from({ length: detour ? 12 : 9 }, (_, y) => {
+      if (y === 0 || y === (detour ? 11 : 8)) return '#'.repeat(14);
+      if (y >= 3 && y <= 5) return '#.....==.....#';
+      return y >= 8 ? '#............#' : '#.....##.....#';
+    });
+    const g = grid(rows, 'low'), cells = rows.join('');
+    g.float.speed = Array.from(cells, (c) => (c === '.' ? 1 : 0));
+    g.float.deckSpeed = 0;
+    const sea = navalGrid(g), field = createField(sea, 1, SHIP_HULL);
+    return { sea, field, strip: g.bridges[0]!.cells };
+  };
+  const east = { x: 10, y: 4 };
+  const sails = (sea: CellGrid, tank: Tank) => findRoute(sea, tank.cell, east, undefined, { hull: SHIP_HULL, facing: tank.facing }) !== undefined;
+
+  it('blowing a low bridge opens its channel, and a ship routes through it', () => {
+    const { sea, field, strip } = strait(false);
+    const ship = addTank(field, { x: 3, y: 4 }, { facing: 16384 });
+    expect(sails(sea, ship)).toBe(false);
+    expect(destroyBridge(sea, field, 0, [racer(ship, [east])])).toBe(true);
+    expect(strip.map((i) => sea.speed[i])).toEqual(strip.map(() => 1));
+    expect(sails(sea, ship)).toBe(true);
+  });
+
+  it('refuses a repair that would cut a ship off, leaving the channel open', () => {
+    const { sea, field, strip } = strait(false);
+    const ship = addTank(field, { x: 3, y: 4 }, { facing: 16384 });
+    destroyBridge(sea, field, 0, [racer(ship, [east])]);
+    expect(repairChannel(sea, field, 0, [racer(ship, [east])])).toBe(false);
+    expect(sea.bridges[0]!.destroyed).toBe(true);
+    expect(strip.map((i) => sea.speed[i])).toEqual(strip.map(() => 1));
+    expect(sails(sea, ship)).toBe(true);
+  });
+
+  it('moves a ship whose hull reaches onto the strip clear of it before the bridge closes', () => {
+    const { sea, field, strip } = strait(true);
+    const ship = addTank(field, { x: 3, y: 4 }, { facing: 16384 });
+    destroyBridge(sea, field, 0, [racer(ship, [east])]);
+    moveTank(field, ship, { x: 5, y: 4, deck: false }); // bow at x = 6.4, over the strip
+    expect(repairChannel(sea, field, 0, [racer(ship, [east])])).toBe(true);
+    expect(sea.bridges[0]!.destroyed).toBe(false);
+    expect(strip.map((i) => sea.speed[i])).toEqual(strip.map(() => 0));
+    const pose = poseOf(ship);
+    expect(hullCells(SHIP_HULL, pose, (x, y) => !strip.includes(y * sea.width + x))).toBe(true);
+    expect(hullFits(sea, SHIP_HULL, pose)).toBe(true);
+    expect(sails(sea, ship)).toBe(true);
   });
 });

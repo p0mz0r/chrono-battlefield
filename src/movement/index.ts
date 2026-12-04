@@ -2,7 +2,7 @@ import { hullCells, hullFits, hullsOverlap, sweepFits, turnFacings, type Hull, t
 import { drivable, findRoute, ROT_PER_TICK, spotIndex, stepTo, spotSpeed, STEPS, TOP_SPEED, type Cell, type CellGrid, type Spot } from './route.js';
 import { F_D, F_T, F_X, F_Y, RAW_TRACKS, TRACKS, TRACK_CONTROL } from './tracks.js';
 
-export { bow, hullFits, hullsOverlap, SHIP_HULL, type Hull, type Pose } from './hull.js';
+export { bow, hullCells, hullFits, hullsOverlap, SHIP_HULL, type Hull, type Pose } from './hull.js';
 export { drivable, enterable, findRoute, floorLevel, spotLevel, spotSpeed, stepTo, STEPS, type Cell, type CellGrid, type Spot } from './route.js';
 
 // Pure RA2 cell locomotion (ADR 0005): one tick = one game frame, positions in leptons, facings in
@@ -181,7 +181,7 @@ function pricing(field: Field, tank: Tank): (spot: number) => number {
 }
 
 /** A ship's route search from where it stands: its facing, or the one its current track ends on. */
-const sailing = (field: Field, tank: Tank) => field.hull && { hull: field.hull, facing: tank.track === -1 ? tank.facing : TRACK_CONTROL[tank.track]![1] * 8192 };
+export const sailing = (field: Field, tank: Tank) => field.hull && { hull: field.hull, facing: tank.track === -1 ? tank.facing : TRACK_CONTROL[tank.track]![1] * 8192 };
 
 /**
  * The other ship whose claim `tank`'s hull would newly overlap at any of `poses`: none for tanks, or while ghosting. A ship
@@ -196,7 +196,7 @@ function hullBlocker(field: Field, tank: Tank, poses: Pose[], starting = false):
 }
 
 /** A ship's claim: its hull where it stands, and along the rest of its track (or, `turning`, through the turn it waits on). */
-function claims(t: Tank, turning: boolean): Pose[] {
+export function claims(t: Tank, turning = false): Pose[] {
   const now = poseOf(t);
   if (t.track !== -1) return [now, ...trackPoses(t.track, t.trackIndex, t.headTo)];
   return turning && t.path.length ? [now, ...turnFacings(t.facing, t.path[0]! * 8192).map((facing) => ({ ...now, facing }))] : [now];
