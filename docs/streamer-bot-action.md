@@ -1,6 +1,6 @@
 # Streamer.bot settle action
 
-On the Streamer.bot chat source ([ADR 0008](adr/0008-streamer-bot-or-twitch-direct.md)), the game settles each redemption by sending `DoAction` over Streamer.bot's WebSocket to one action the operator imports. This is the contract that action must meet (`src/chat/streamerBot.ts`).
+On the Streamer.bot chat source ([ADR 0008](adr/0008-streamer-bot-or-twitch-direct.md)), the game settles each redemption, and changes a reward's cost from setup, by sending `DoAction` over Streamer.bot's WebSocket to one action the operator imports. This is the contract that action must meet (`src/chat/streamerBot.ts`).
 
 ## The request
 
@@ -25,6 +25,21 @@ The action is found by its **name**, `Rhino Race settle`, so the import must kee
 The action should mark the redemption fulfilled (C# `TwitchRedemptionFulfill`, or the Update Redemption Status sub-action) or cancel it, which refunds the points (`TwitchRedemptionCancel`). Both work only on rewards created in Streamer.bot.
 
 Cheers are never settled, and YouTube and Kick paid events are ignored.
+
+## Changing a reward's cost
+
+Setup's Channel-point rewards section ([#284](https://github.com/p0mz0r/chrono-battlefield/issues/284)) sends the same action a cost instruction:
+
+```json
+{
+  "request": "DoAction",
+  "id": "rhino-cost-tesla",
+  "action": { "name": "Rhino Race settle" },
+  "args": { "reward": "Tesla", "outcome": "cost", "cost": 300 }
+}
+```
+
+The action finds the reward by title (trimmed, ignoring case, as the game matches redemptions) through `CPH.TwitchGetRewards()` and calls `CPH.UpdateRewardCost(id, cost)` ([research](research/streamer-bot-reward-cost.md)). `UpdateRewardCost` returns nothing and `DoAction` sends nothing back, so the game can't read the live cost: setup shows the cost last set from it, says the change was sent, and asks the operator to check it on Twitch. An action imported before this logs the unknown `outcome` and changes nothing, so operators re-import it. Making and deleting rewards stays with the operator, in Streamer.bot.
 
 ## The shipped action
 

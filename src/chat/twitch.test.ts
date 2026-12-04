@@ -145,11 +145,11 @@ const LOGGED_IN = { access: 'acc-1', refresh: 'ref-1', userId: '42', login: 'p0m
 function liveTwitch() {
   let made = 0;
   return twitch.on(VALIDATE, () => ({ body: { user_id: '42', login: 'p0mz0r', expires_in: 9000 } }))
-    .on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Magnetron' }, { id: 'rew-2', title: 'Tesla' }] } }))
-    .on(CREATE, ({ body }) => ({ body: { data: [{ id: `rew-${++made}`, title: JSON.parse(body).title }] } }))
+    .on(REWARDS, () => ({ body: { data: [{ id: 'rew-1', title: 'Magnetron', cost: 5000 }, { id: 'rew-2', title: 'Tesla', cost: 250 }] } }))
+    .on(CREATE, ({ body }) => ({ body: { data: [{ id: `rew-${++made}`, title: JSON.parse(body).title, cost: JSON.parse(body).cost }] } }))
     .on(SUBSCRIBE, () => ({ status: 202, body: { data: [{}] } }))
     .on(SETTLE, () => ({ body: { data: [{}] } }))
-    .on(UPDATE, () => ({ body: { data: [{}] } }));
+    .on(UPDATE, ({ body }) => ({ body: { data: [{ cost: 1, ...JSON.parse(body) }] } }));
 }
 
 describe('Twitch direct chat source', () => {
@@ -186,10 +186,44 @@ describe('Twitch direct chat source', () => {
       ['42', { title: 'Magnetron', prompt: GAME_REWARDS.magnetron!.prompt, cost: 2500, is_enabled: false }],
     ]);
     expect(source.missingRewards!()).toEqual(['tesla']);
+    expect(source.rewardCosts!()).toEqual({ magnetron: 2500 });
     expect(twitch.calls.every((c) => !c.url.href.startsWith(HELIX) || (c.headers['Client-Id'] === '5cm8euhmabzd9g4mnkwidz07sftngy' && c.headers.Authorization === 'Bearer acc-1'))).toBe(true);
     // Twitch refuses one titled like a reward the game didn't make: the popup says why.
     twitch.on(CREATE, () => ({ status: 400 }));
     await expect(source.makeReward!('magnetron', 2500)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("shows each reward's live cost, and changes it on Twitch", async () => {
+    expect(source.rewardCosts!()).toEqual({ magnetron: 5000, tesla: 250 });
+    await source.setRewardCost!('tesla', 300);
+    expect(twitch.sent(UPDATE).filter((c) => 'cost' in JSON.parse(c.body)).map((c) => [Object.fromEntries(c.url.searchParams), JSON.parse(c.body)])).toEqual([
+      [{ broadcaster_id: '42', id: 'rew-2' }, { cost: 300 }],
+    ]);
+    expect(source.rewardCosts!()).toEqual({ magnetron: 5000, tesla: 300 });
+    // Refused: the error reaches setup, and the cost stays Twitch's.
+    twitch.on(UPDATE, () => ({ status: 400 }));
+    await expect(source.setRewardCost!('tesla', 0)).rejects.toMatchObject({ status: 400 });
+    expect(source.rewardCosts!()).toEqual({ magnetron: 5000, tesla: 300 });
+  });
+
+  it("deletes one of its rewards only after refunding every waiting redemption, then offers to make it again", async () => {
+    const waiting = Array.from({ length: 55 }, (_, i) => `red-${i}`);
+    twitch.on(WAITING, ({ url }) => ({ body: { data: waiting.slice(0, Number(url.searchParams.get('first'))).map((id) => ({ id })) } }))
+      .on(SETTLE, ({ url }) => {
+        const ids = url.searchParams.getAll('id');
+        waiting.splice(0, waiting.length, ...waiting.filter((id) => !ids.includes(id)));
+        return { body: { data: ids.map((id) => ({ id })) } };
+      })
+      .on(DELETE, () => ({ status: 204 }));
+    const from = twitch.calls.length;
+    await source.deleteReward!('tesla');
+    expect(twitch.calls.slice(from).map((c) => `${c.method} ${c.url.searchParams.get('reward_id') ?? c.url.searchParams.get('id')} ${c.url.searchParams.getAll('id').length}`)).toEqual([
+      'GET rew-2 0', 'PATCH rew-2 50', 'GET rew-2 0', 'PATCH rew-2 5', 'GET rew-2 0', 'DELETE rew-2 1',
+    ]);
+    expect(twitch.sent(SETTLE).every((c) => JSON.parse(c.body).status === 'CANCELED')).toBe(true);
+    expect(source.missingRewards!()).toEqual(['tesla']);
+    expect(source.rewardCosts!()).toEqual({ magnetron: 5000 });
+    expect(JSON.parse(storage.get('rhino-twitch-rewards')!)).toEqual({ magnetron: 'rew-1' });
   });
 
   it('refunds the waiting redemptions of its retired rewards, then deletes them, before subscribing', async () => {

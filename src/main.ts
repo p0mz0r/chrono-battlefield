@@ -759,7 +759,7 @@ async function main() {
       watchGameLink(gameLink.status);
     }
     if (chatLink) {
-      watchChat(chatLink.online);
+      watchChat(chatLink);
       offerRewards(chatLink, () => ['idle', 'results', 'cancelled'].includes(race.phase));
     }
     if (import.meta.env.DEV) (await import('./race/devPanel.js')).mountDevPanel(race, params, !chatLink);

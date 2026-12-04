@@ -61,7 +61,7 @@ export type CheerEvent = Exclude<PaidEvent, 'magnetron'>;
 export const PAID_TITLES: Record<PaidEvent, string> = { kirov: 'Kirov', desolator: 'Desolator', chronosphere: 'Chronosphere', magnetron: 'Magnetron' };
 /**
  * The channel-point rewards and what each sets off: its title (ASCII, at most 45 characters, viewer-facing only), the
- * prompt viewers see (at most 200) and the cost the operator is offered when the game first asks (#226).
+ * prompt viewers see (at most 200) and the cost the operator is offered when the game first asks (#226); setup changes it later (#284).
  */
 export const REWARDS: Partial<Record<Reward, { title: string; prompt: string; cost: number }>> = {
   magnetron: { title: 'Magnetron', prompt: 'A Yuri Magnetron lifts a random tank from the front half of the race with its magnetic beam and pulls it about 5 cells back through the air. Waits its turn with the other big events.', cost: 5000 },

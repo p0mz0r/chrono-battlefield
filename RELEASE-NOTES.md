@@ -6,6 +6,8 @@ release page show these sections.
 
 ## Unreleased
 
+- **Channel-point rewards:** setup's Twitch login step (Streamer.bot step with Streamer.bot) now lists the Magnetron and Tesla strike rewards with their cost, which you change there; Twitch's dashboard can't edit rewards an app made. With Twitch direct you can also create a missing reward or delete one, its waiting redemptions refunded first. **Streamer.bot operators: re-import the Rhino Race settle action** from setup's Streamer.bot step for cost changes to work; the old one ignores them.
+
 - Shielded tanks now turn dark like RA2's Iron Curtain instead of showing a cyan ring, including while boosted.
 - **Boost:** A racer's bare !boost or Twitch extension Boost button now boosts their own tank while it is still racing. Once they finish, Boost picks a random tank again; naming a tank and viewer cooldowns work as before.
 - Bridges in play now show their B1, B2 and later command labels beside them, including while destroyed. Bridge commands now send a Crazy Ivan to plant a ticking bomb on a repair hut or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
