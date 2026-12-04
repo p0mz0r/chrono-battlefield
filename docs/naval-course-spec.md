@@ -1,6 +1,6 @@
 # Naval course specification
 
-Status: **draft for review** ([Does the consolidated naval course spec make the mode ready to build?](https://github.com/p0mz0r/chrono-battlefield/issues/283)). It consolidates the closed decisions of [Naval game mode: race Allied Destroyers on water maps](https://github.com/p0mz0r/chrono-battlefield/issues/225). Each section names its source tickets; the history and reasoning live there. Terms are those of `GLOSSARY.md`.
+Status: **accepted for implementation planning** ([Does the consolidated naval course spec make the mode ready to build?](https://github.com/p0mz0r/chrono-battlefield/issues/283)). It consolidates the closed decisions of [Naval game mode: race Allied Destroyers on water maps](https://github.com/p0mz0r/chrono-battlefield/issues/225). Each section names its source tickets; the history and reasoning live there. Terms are those of `GLOSSARY.md`.
 
 Each section has **Requirements**, which are binding, and **Left to planning**, which lists implementation choices that are still free, constrained only by the requirements. No navigation algorithm, collision method or exact hull geometry has been chosen.
 
@@ -40,14 +40,14 @@ Requirements:
 
 - All art and sound are read from the operator's stock install, as for the Rhino. Nothing is shipped.
 - The ship is `dest.vxl`/`.hva`, a single turretless, house-coloured voxel, drawn through the hull-only voxel path (32 facings and a shadow).
-- The ship has its own footprint, not the Rhino's. At true scale the Destroyer is about 2.25 times a Rhino's length (see open question A).
+- The ship has its own footprint, not the Rhino's, and is drawn at **reduced scale**: bigger than a Rhino but smaller than true scale (about 2.25 times a Rhino's length). The owner gave about 1.5 times as an example.
 - The wake is our own white ring, drawn in code. The stock `WAKE1` is not used.
 - The giant squid uses `sqd.shp` (swim, punch) and the eight `sqdg` grab animations in the unit palette. The held ship rocks in code; there are no stock shake frames.
 - The naval shipyard draws as a building (4×4 foundation). A squid appears at foundation offset (4,2), facing +x.
 - Water hits replace craters: splash = `SplashList[min(dmg/35, 2)]` (`h2o_exp1`-`3`).
 - A land vehicle that lands on water (Tesla tank, Desolator) sinks in place within about 1.5 s, with no drift, tilt or fade, leaving white-blue foam that fades over about 7 s, and plays `GenLargeWaterDie`.
 
-Left to planning: the exact footprint value; the ship's voice and move sounds (default: the Destroyer's own stock sound events, used where the Rhino's are).
+Left to planning: the exact scale factor, tried on Tsunami; the ship's voice and move sounds (default: the Destroyer's own stock sound events, used where the Rhino's are).
 
 ## 4. Course obstacles
 
@@ -149,7 +149,3 @@ The build is done when all of these hold:
 8. `!bridge` opens and closes low-bridge channels. Repair is refused when it would cut a ship's route, and it relocates every ship whose hull intersects the strip.
 9. The editor rejects (before export or trial) a cramped start grid, an unreachable or un-negotiable route, misplaced obstacles and shipyards, and high bridges in play.
 10. Nothing stock is shipped: all ship, squid, shipyard, splash and island art is read from the install.
-
-## Open questions
-
-- **A. Ship scale.** Is the Destroyer drawn at true scale (about 2.25 times a Rhino) or reduced? This decides channel widths, start-grid spacing and which gaps a ship can pass.
