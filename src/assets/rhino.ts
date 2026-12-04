@@ -15,6 +15,8 @@ export const KIROV_FOOTPRINT_PX = 140, BOMB_FOOTPRINT_PX = 16;
 export const LEPTONS_PER_VOXEL = 256 / (30 * Math.SQRT2);
 /** On-screen Magnetron hull width in px: bigger than a Rhino, so the big event reads on stream. */
 export const MAGNETRON_FOOTPRINT_PX = 80;
+/** On-screen Destroyer (`dest`) length in px: reduced scale, 2 Rhinos (the owner's pick from Tsunami renders) where true scale is about 2.25. */
+export const SHIP_FOOTPRINT_PX = 2 * RHINO_FOOTPRINT_PX;
 
 export interface RhinoArt {
   /** 32 hull facings, frame i = facing i × 360°/32 clockwise from north (-y); a Rhino's repeat per tilt (`tiltOf`). */
@@ -71,12 +73,20 @@ export const HOUSE_COLOURS = ['DarkRed', 'DarkBlue', 'Yellow', 'Purple', 'Magent
 /** A Rhino per house colour, tilting on ramps, in `HOUSE_COLOURS` order, each with its colour's brightest shade as 0xRRGGBB for the labels. */
 export function prerenderRhinos(vfs: Files, theater: string, footprintPx = RHINO_FOOTPRINT_PX): (RhinoArt & { rgb: number })[] {
   const rgbs = houseRgbs(vfs, theater, HOUSE_COLOURS);
-  // The ramp's first index is its brightest shade.
-  return prerenderTanks(vfs, theater, 'htnk', footprintPx, rgbs.map((rgb) => Palette.fromRgb(rgb)), TILTS).map((art, i) => {
-    const rgb = rgbs[i]!;
-    return { ...art, rgb: rgb[REMAP_INDEX_START * 3]! << 16 | rgb[REMAP_INDEX_START * 3 + 1]! << 8 | rgb[REMAP_INDEX_START * 3 + 2]! };
-  });
+  return prerenderTanks(vfs, theater, 'htnk', footprintPx, rgbs.map((rgb) => Palette.fromRgb(rgb)), TILTS).map((art, i) => ({ ...art, rgb: brightest(rgbs[i]!) }));
 }
+
+/** An Allied Destroyer (`dest`, turretless) per house colour, in `HOUSE_COLOURS` order: 32 hull facings and a shadow, flat (ships sail on water). */
+export function prerenderShips(vfs: Files, theater: string, footprintPx = SHIP_FOOTPRINT_PX): { bodies: (ConvertedSprite & { rgb: number })[]; shadow: ConvertedSprite } {
+  const { vxl, hva } = reader(vfs, theater), hull = vxl('dest'), motion = hva('dest');
+  const rgbs = houseRgbs(vfs, theater, HOUSE_COLOURS);
+  const shadow = renderVoxelShadowToSprite('destshadow', hull, motion, { footprintPx });
+  const bodies = renderVoxelToSprites('dest', hull, motion, rgbs.map((rgb) => Palette.fromRgb(rgb)), { footprintPx }).map((body, i) => ({ ...body, rgb: brightest(rgbs[i]!) }));
+  return { bodies, shadow };
+}
+
+/** A house colour's brightest shade, the ramp's first index, as 0xRRGGBB. */
+const brightest = (rgb: Uint8Array) => rgb[REMAP_INDEX_START * 3]! << 16 | rgb[REMAP_INDEX_START * 3 + 1]! << 8 | rgb[REMAP_INDEX_START * 3 + 2]!;
 
 /** The theater's unit palette remapped to each rulesmd `[Colors]` entry named. */
 function houseRgbs(vfs: Files, theater: string, names: readonly string[]) {

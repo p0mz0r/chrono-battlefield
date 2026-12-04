@@ -3,7 +3,7 @@ import { describeInstall, readFromDir } from '../../test/install.js';
 import { mountTheater } from '../ra2/mount.js';
 import { IniFile, type Vfs } from '../ra2/index.js';
 import { MAX_TANKS } from '../race/race.js';
-import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank } from './rhino.js';
+import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderShips, prerenderTank, RHINO_FOOTPRINT_PX, SHIP_FOOTPRINT_PX } from './rhino.js';
 
 const painted = (rgba: Uint8Array | Uint8ClampedArray) => rgba.some((v, i) => i % 4 === 3 && v > 0);
 
@@ -74,6 +74,23 @@ describeInstall('interaction art from the install', () => {
     expect(magnetron.turret.pivot[0]).toBeLessThan(-2);
     expect(Math.abs(prerenderTank(vfs, 'temperate', 'htnk').turret.pivot[0])).toBeLessThan(10);
   }, 30_000); // prerenders the Magnetron twice and every Rhino colour
+
+  it('prerenders a Destroyer per house colour at the ship footprint, longer than a Rhino: 32 hull facings and a shadow', () => {
+    const { bodies, shadow } = prerenderShips(vfs, 'temperate'), rhino = prerenderTank(vfs, 'temperate', 'htnk');
+    expect(bodies.length).toBeGreaterThanOrEqual(MAX_TANKS);
+    expect(bodies[0]!.name).toBe('dest');
+    expect(bodies[0]!.frames).toHaveLength(32);
+    expect(shadow.frames).toHaveLength(32);
+    expect(painted(bodies[0]!.colorRgba)).toBe(true);
+    expect(painted(shadow.colorRgba)).toBe(true);
+    expect(new Set(bodies.map((s) => s.rgb)).size).toBe(bodies.length);
+    // Drawn at the ship footprint: longer than a Rhino, and as long as the Rhino's footprint scaled by the same factor.
+    expect(SHIP_FOOTPRINT_PX).toBeGreaterThan(RHINO_FOOTPRINT_PX);
+    expect(SHIP_FOOTPRINT_PX).toBeLessThanOrEqual(2.25 * RHINO_FOOTPRINT_PX);
+    const atRhinoSize = prerenderShips(vfs, 'temperate', RHINO_FOOTPRINT_PX).bodies[0]!;
+    expect(bodies[0]!.spriteWidth).toBeGreaterThan(rhino.body.spriteWidth);
+    expect(bodies[0]!.spriteWidth / atRhinoSize.spriteWidth).toBeCloseTo(SHIP_FOOTPRINT_PX / RHINO_FOOTPRINT_PX, 1);
+  }, 20_000);
 
   it('takes the V3 rocket for the V3 and the Dreadnought missile for the homing missile, each falling back to the other', () => {
     const hiding = (re: RegExp) => ({ openFile: (n: string) => (re.test(n) ? undefined : vfs.openFile(n)) });

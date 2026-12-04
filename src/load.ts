@@ -1,4 +1,4 @@
-import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank, type RhinoArt } from './assets/rhino.js';
+import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderShips, prerenderTank, type RhinoArt } from './assets/rhino.js';
 import type { Battlefield } from './battlefield/import.js';
 import { buildingImage, type ObjectImage } from './battlefield/objects.js';
 import { Stock } from './battlefield/stock.js';
@@ -22,6 +22,10 @@ export interface CourseArt {
   rhinos: (Tank & { rgb: number })[];
   /** Every Rhino's ground shadow, the same in every colour, laid out like its hull. */
   rhinoShadow: Sprite;
+  /** A naval course's Allied Destroyer per house colour, in the Rhinos' order: hull only, 32 facings. */
+  ships: (Sprite & { rgb: number })[];
+  /** Every Destroyer's shadow, laid out like its hull. */
+  shipShadow: Sprite;
   /** The Tesla strike's tank, prerendered like the Rhino, and the Magnetron (`tele`), bigger and in Yuri's purple. */
   tesla: Tank;
   magnetron: Tank;
@@ -95,9 +99,13 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
     }));
     const encoded = Promise.all(images.map(async ({ rgba, ...i }) => ({ ...i, image: await webp(rgba, i.width, i.height) })));
     const rhinos = prerenderRhinos(vfs, map.theater);
+    // ponytail: every course prerenders the ships, as the cache is keyed by map, not course type; key by type if land imports slow.
+    const ships = prerenderShips(vfs, map.theater);
     const art = await settled({
       rhinos: Promise.all(rhinos.map(async (r) => ({ ...await tank(r), rgb: r.rgb }))),
       rhinoShadow: sprite(rhinos[0]!.shadow),
+      ships: Promise.all(ships.bodies.map(async (s) => ({ ...await sprite(s), rgb: s.rgb }))),
+      shipShadow: sprite(ships.shadow),
       tesla: tank(prerenderTank(vfs, map.theater, 'ttnk')),
       magnetron: tank(prerenderMagnetron(vfs, map.theater)),
       v3: sprite(prerenderRocket(vfs, map.theater, 'v3rocket')),

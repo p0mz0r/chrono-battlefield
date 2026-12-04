@@ -9,7 +9,7 @@ release page show these sections.
 - Shielded tanks now turn dark like RA2's Iron Curtain instead of showing a cyan ring, including while boosted.
 - **Boost:** A racer's bare !boost or Twitch extension Boost button now boosts their own tank while it is still racing. Once they finish, Boost picks a random tank again; naming a tank and viewer cooldowns work as before.
 - Bridges in play now show their B1, B2 and later command labels beside them, including while destroyed. Bridge commands now send a Crazy Ivan to plant a ticking bomb on a repair hut or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
-- **Naval courses:** A course can now be land or naval. A naval course is raced on water only, under high bridges but never across beach, land or an intact low bridge. Race setup tags naval courses "· naval", Random course picks from both kinds, and the Twitch extension says "ship" on a naval course. Ships still look like Rhinos for now.
+- **Naval courses:** A course can now be land or naval. A naval course is raced on water only, under high bridges but never across beach, land or an intact low bridge. Race setup tags naval courses "· naval", Random course picks from both kinds, and the Twitch extension says "ship" on a naval course. Ships are Allied Destroyers in the racers' colours, at a reduced scale, with a white wake, and use the Destroyer's own voice and gun sounds.
 
 ## 0.3.1
 
