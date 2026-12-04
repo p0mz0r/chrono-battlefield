@@ -1,6 +1,8 @@
 #!/bin/sh
-# Same gate as CI, before the commit leaves this machine. Enabled by `npm install` (prepare script).
-npm run typecheck && npm run lint && npm test || exit 1
+# CI's typecheck and lint, then only the tests the staged TypeScript touches (CI runs them all). Enabled by `npm install` (prepare script).
+npm run typecheck && npm run lint || exit 1
+staged=$(git diff --cached --name-only --diff-filter=d -- '*.ts')
+[ -z "$staged" ] || npx vitest related --run $staged || exit 1
 # The launcher's gate, when it is part of the commit (Go must be on PATH).
 if git diff --cached --name-only | grep -q '^launcher/'; then
   unformatted=$(gofmt -l launcher) || exit 1

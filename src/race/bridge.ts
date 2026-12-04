@@ -1,5 +1,5 @@
-import type { Bridge, CellGrid } from '../battlefield/grid.js';
-import { findLanding, findRoute, moveTank, random, stepTo, TICK_HZ, type Cell, type Field, type Spot, type Tank } from '../movement/index.js';
+import { WATER, type Bridge, type CellGrid } from '../battlefield/grid.js';
+import { claims, findLanding, findRoute, hullCells, hullFits, hullsOverlap, moveTank, poseOf, random, sailing, stepTo, TICK_HZ, type Cell, type Field, type Hull, type Pose, type Spot, type Tank } from '../movement/index.js';
 import type { ChatResult, Race } from './race.js';
 
 export type BridgeGrid = Pick<CellGrid, 'width' | 'height' | 'speed' | 'level' | 'ramp' | 'blocked' | 'deck' | 'bridge' | 'bridges'>;
@@ -15,13 +15,18 @@ type Traveller = { tank: Tank; goals: Cell[]; finishes?: Cell[] };
 const index = (grid: BridgeGrid, spot: Cell) => spot.y * grid.width + spot.x;
 const same = (a: Spot, b: Spot) => a.x === b.x && a.y === b.y && a.deck === b.deck;
 
-function reaches(grid: BridgeGrid, from: Spot, goals: Cell[], finishes?: Cell[]): boolean {
+/** How far (cells) a repair may move a ship off the strip: "nearby water" (spec §5). */
+const NEARBY = 3;
+
+/** True if a tank (or, given `ship`, a ship under full-hull clearance) at `from` can still sail every goal, then reach a finish. */
+function reaches(grid: BridgeGrid, from: Spot, goals: Cell[], finishes?: Cell[], ship?: { hull: Hull; facing: number }): boolean {
   for (const goal of goals) {
-    const route = findRoute(grid, from, goal);
+    const route = findRoute(grid, from, goal, undefined, ship);
     if (!route) return false;
     for (const face of route) from = stepTo(grid, from, face)!;
+    if (ship && route.length) ship = { ...ship, facing: route.at(-1)! * 8192 };
   }
-  return !finishes || finishes.some((finish) => findRoute(grid, from, finish) !== undefined);
+  return !finishes || finishes.some((finish) => findRoute(grid, from, finish, undefined, ship) !== undefined);
 }
 
 /** Commit a whole-bridge collapse only if all unfinished tanks can still complete their remaining legs. */
@@ -31,7 +36,7 @@ export function destroyBridge(grid: BridgeGrid, field: Field, id: number, travel
   const original = bridge.cells.map((i) => [grid.speed[i]!, grid.deck[i]!] as const);
   for (const i of bridge.cells) {
     if (bridge.kind === 'high') grid.deck[i] = -1;
-    else grid.speed[i] = 0;
+    else grid.speed[i] = field.hull ? WATER : 0; // at sea a low bridge going down opens its channel
   }
 
   const xs = bridge.cells.map((i) => i % grid.width), ys = bridge.cells.map((i) => Math.floor(i / grid.width));
@@ -87,6 +92,46 @@ export function repairBridge(grid: BridgeGrid, id: number): void {
   bridge.destroyed = false;
 }
 
+/**
+ * Closes a naval course's open channel (#290): every unfinished ship whose hull, where it stands or along the rest of its track,
+ * touches the strip moves to the nearest water placement its whole hull fits, clear of other ships, with its route intact.
+ * False, changing nothing, if any ship would lose its route to the finish under full-hull clearance.
+ */
+// ponytail: a full-hull route search per ship and leg on every check; memoise legs as the editor's `shipErrors` does if repairs stall a frame.
+export function repairChannel(grid: BridgeGrid, field: Field, id: number, travellers: Traveller[], checkOnly = false): boolean {
+  const bridge = grid.bridges[id], hull = field.hull!;
+  if (!bridge?.destroyed) return false;
+  const open = bridge.cells.map((i) => grid.speed[i]!), strip = new Set(bridge.cells);
+  bridge.cells.forEach((i, n) => { grid.speed[i] = bridge.intactSpeed![n]!; });
+  const touches = (p: Pose) => !hullCells(hull, p, (x, y) => !strip.has(y * grid.width + x));
+  const placed = new Map<Tank, { spot: Spot; pose: Pose }>();
+  const clear = (tank: Tank, p: Pose) => field.tanks.every((t) => t === tank || !hullsOverlap(hull, p, placed.get(t)?.pose ?? poseOf(t)));
+  let safe = true;
+  for (const { tank, goals, finishes } of travellers) {
+    if (!claims(tank).some(touches)) {
+      safe = reaches(grid, tank.track === -1 ? tank.cell : tank.headTo, goals, finishes, sailing(field, tank));
+    } else {
+      let pose: Pose | undefined;
+      const spot = findLanding(field, tank, tank.cell, (s) => Math.hypot(s.x - tank.cell.x, s.y - tank.cell.y) <= NEARBY &&
+        (pose = [tank.facing, ...Array.from({ length: 8 }, (_, f) => f * 8192)].map((facing) => ({ x: s.x + 0.5, y: s.y + 0.5, facing }))
+          .find((p) => hullFits(grid, hull, p) && clear(tank, p) && reaches(grid, s, goals, finishes, { hull, facing: p.facing }))) !== undefined);
+      if (spot) placed.set(tank, { spot, pose: pose! });
+      safe = spot !== undefined;
+    }
+    if (!safe) break;
+  }
+  if (!safe || checkOnly) {
+    bridge.cells.forEach((i, n) => { grid.speed[i] = open[n]!; });
+    return safe;
+  }
+  bridge.destroyed = false;
+  for (const [tank, { spot, pose }] of placed) {
+    moveTank(field, tank, spot);
+    tank.facing = pose.facing;
+  }
+  return true;
+}
+
 function labelledBridge(race: Race, label: string | undefined): number | undefined {
   const number = /^b([1-9]\d*)$/i.exec(label ?? '');
   const cell = number ? race.course.file.bridges[Number(number[1]) - 1] : undefined;
@@ -100,22 +145,28 @@ export const bridgeInProgress = (race: Race, label: string | undefined): boolean
 /** Chat effect for a course-labelled bridge. A refused collapse leaves both state and viewer cooldown unchanged. */
 export function toggleBridge(race: Race, label: string | undefined): ChatResult {
   const grid = race.bridgeGrid, id = labelledBridge(race, label);
-  if (!grid || id === undefined || id < 0) return { ok: false, reason: 'unknown bridge' };
+  // Ships sail under a high bridge: it is never in play at sea, even in a course file the editor didn't check.
+  if (!grid || id === undefined || id < 0 || (race.field.hull && grid.bridges[id]!.kind === 'high')) return { ok: false, reason: 'unknown bridge' };
   const bridge = grid.bridges[id]!;
   if (race.bridgeActions.some((a) => a.id === id)) return { ok: false, reason: 'ignored' };
   if (bridge.changedAt !== undefined && race.frame - bridge.changedAt < 10 * TICK_HZ) {
     return { ok: false, reason: `bridge cooldown ${Math.ceil((10 * TICK_HZ - (race.frame - bridge.changedAt)) / TICK_HZ)} s` };
   }
-  if (!bridge.destroyed) {
-    // Pending bombs count as gone too, so two accepted commands cannot remove each other's alternate route.
-    const pending = race.bridgeActions.filter((a) => !a.repair).flatMap((a) => grid.bridges[a.id]!.cells.map((i) => {
-      const saved = [i, grid.speed[i]!, grid.deck[i]!] as const;
-      if (grid.bridges[a.id]!.kind === 'high') grid.deck[i] = -1;
+  // On land a collapse closes a crossing; at sea a repair closes a channel, and a collapse only opens one, so is never refused.
+  const naval = race.field.hull !== undefined;
+  if (naval === !!bridge.destroyed) {
+    // Pending closures count as done too, so two accepted commands cannot remove each other's alternate route.
+    const pending = race.bridgeActions.filter((a) => a.repair === naval).flatMap((a) => grid.bridges[a.id]!.cells.map((i, n) => {
+      const saved = [i, grid.speed[i]!, grid.deck[i]!] as const, closing = grid.bridges[a.id]!;
+      if (naval) grid.speed[i] = closing.intactSpeed![n]!;
+      else if (closing.kind === 'high') grid.deck[i] = -1;
       else grid.speed[i] = 0;
       return saved;
     }));
     let safe: boolean;
-    try { safe = destroyBridge(grid, race.field, id, travellers(race), race.bridgeEntries, true); }
+    try {
+      safe = naval ? repairChannel(grid, race.field, id, travellers(race), true) : destroyBridge(grid, race.field, id, travellers(race), race.bridgeEntries, true);
+    }
     finally { for (const [i, speed, deck] of pending) { grid.speed[i] = speed; grid.deck[i] = deck; } }
     if (!safe) return { ok: false, reason: `bridge ${label!.toUpperCase()} refused: route to finish lost` };
   }
@@ -152,9 +203,11 @@ export function tickBridges(race: Race): void {
     if (!a.repair && age === BRIDGE_ACTOR.plant * TICK_HZ) race.sounds.push('bridgeTick');
     if (age < (a.repair ? BRIDGE_ACTOR.repair : BRIDGE_ACTOR.plant + BRIDGE_ACTOR.fuse) * TICK_HZ) return true;
     if (a.repair) {
-      repairBridge(grid, a.id);
-      for (const tank of race.field.tanks) { tank.path = []; tank.goal = undefined; }
-      race.sounds.push('bridgeRepair');
+      // At sea the channel closes only if every ship still can finish once those on the strip are moved clear.
+      if (race.field.hull ? repairChannel(grid, race.field, a.id, travellers(race)) : (repairBridge(grid, a.id), true)) {
+        for (const tank of race.field.tanks) { tank.path = []; tank.goal = undefined; }
+        race.sounds.push('bridgeRepair');
+      }
     } else if (destroyBridge(grid, race.field, a.id, travellers(race), race.bridgeEntries)) race.sounds.push('bridgeCollapse');
     return false;
   });

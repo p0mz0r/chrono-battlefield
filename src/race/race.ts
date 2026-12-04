@@ -408,6 +408,14 @@ export function openJoinWindow(race: Race, { joinSeconds = 90, finishSeconds = 6
   race.radiation.length = 0;
   race.drones.length = 0;
   race.factoryNext.length = 0;
+  standBridges(race);
+}
+
+/**
+ * Every bridge back up, on the grid it went down on: a battlefield's land and naval grids share their bridges, so one left down
+ * must be repaired before a race switches grids, or the other grid's speeds go back in.
+ */
+function standBridges(race: Race): void {
   for (const [id, bridge] of race.bridgeGrid?.bridges.entries() ?? []) {
     if (bridge.destroyed) repairBridge(race.bridgeGrid!, id);
     bridge.changedAt = undefined;
@@ -1026,6 +1034,7 @@ export function startNow(race: Race): void {
 /** A trial race (setup, course editor): ends any race, then races `course` with bots alone, one per start cell up to `bots`, straight to 3-2-1. */
 export function simulateRace(race: Race, course: Course, bots = 10): void {
   endRace(race);
+  standBridges(race);
   // The editor's draft may stand its war factories elsewhere: a grid of its own, so a field of its own.
   if (course.grid !== race.course.grid || course.file.type !== race.course.file.type) [race.field, race.bridgeGrid] = [fieldOf(course, race.seed), bridgesOf(course)];
   race.course = course;

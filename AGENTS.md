@@ -6,7 +6,7 @@ Issues live in GitHub Issues for `p0mz0r/chrono-battlefield`; use Git for versio
 
 ### RA2 install and OBS
 
-Reading game files, running or finding the install tests, checking a render or the editor UI in a browser, running or debugging the launcher, recording a race, or measuring frame rate: see `docs/agents/ra2-install.md`.
+A change viewers or course makers see (the race, the editor, chat effects): confirm it live in the browser before review. That, reading game files, running or finding the install tests, checking a render, running or debugging the launcher, recording a race, or measuring frame rate: see `docs/agents/ra2-install.md`.
 
 ### Triage labels
 
