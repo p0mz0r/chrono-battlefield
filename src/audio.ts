@@ -19,6 +19,8 @@ const EVENTS = {
   magnetronVoice: ['MagnetronSelect', 'MagnetronAttackCommand'], magnetronBeam: 'MagnetronAttack',
   // The Allied Destroyer's own (rulesmd [DEST] VoiceSelect, its 155mm Report), played in place of the Rhino's on a naval course.
   shipReady: 'GenAllWaterSelect', shipCannon: 'DestroyerAttack',
+  // The Tesla tank or Desolator sinking on a naval course (#291).
+  sink: 'GenLargeWaterDie',
 } as const;
 /** A naval course plays a ship's cue in place of each Rhino cue named here. */
 export const SHIP_CUES: Record<string, Cue> = { ready: 'shipReady', cannon: 'shipCannon' };

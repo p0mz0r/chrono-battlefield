@@ -15,7 +15,7 @@ import { desolatorFrame, SHIP_FOOTPRINT_PX } from './assets/rhino.js';
 import { loadSounds, SHIP_CUES } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type CourseObstacle, type LinePoint } from './race/course.js';
-import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
+import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, SINK, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { bridgeLabels, mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
@@ -150,7 +150,7 @@ async function main() {
   } : readInstall;
   progress('Loading the battlefield…');
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, ships, shipShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, ivan, engineer, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, ships, shipShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, kirovSplash, desolator, ivan, engineer, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -264,7 +264,7 @@ async function main() {
   world.addChild(missiles, fx, beams);
   const [v3Tex, missileTex, teslaBody, teslaTurret, magnetronBody, magnetronTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret), frameTextures(magnetron.body), frameTextures(magnetron.turret)]);
   const [warpOutTex, warpInTex, fireTex, nukeTex, mushroomTex] = await Promise.all([animTextures(warpOut), animTextures(warpIn), animTextures(fire), animTextures(nuke), animTextures(mushroom)]);
-  const [kirovTex, bombTex, kirovBlastTex, desolatorTex, droneTex, factoryTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(desolator), animTextures(drone), blobTexture(warFactory.image)]);
+  const [kirovTex, bombTex, kirovBlastTex, kirovSplashTex, desolatorTex, droneTex, factoryTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(kirovSplash), animTextures(desolator), animTextures(drone), blobTexture(warFactory.image)]);
   // War factories stand among the battlefield's buildings, drawn and sorted as `placeObjects` places a building; the
   // editor shows its draft's while the course maker moves them.
   let editorFactories: Cell[] | undefined, shownFactories = '', factorySprites: Sprite[] = [];
@@ -302,6 +302,19 @@ async function main() {
     sprite.position.set(x, y);
     sprite.scale.set(1);
     return sprite;
+  };
+  /** A Tesla tank or Desolator going down in place: `parts` (as `put` draws them) lowered `down` (0-1) of their height, cut off at the waterline under their lowest pixel. */
+  // ponytail: a new cropped texture per part a frame, for the 1.5 s it sinks; pool them if sinking units get common.
+  const sinking = (parts: { tex: Texture; x: number; y: number }[], down: number) => {
+    const boxes = parts.map(({ tex, y }) => {
+      const trim = tex.trim ?? new Rectangle(0, 0, tex.frame.width, tex.frame.height), top = y - tex.orig.height / 2 + trim.y;
+      return { trim, top, bottom: top + trim.height };
+    });
+    const water = Math.max(...boxes.map((b) => b.bottom)), drop = down * (water - Math.min(...boxes.map((b) => b.top)));
+    parts.forEach(({ tex, x, y }, i) => {
+      const { trim, top } = boxes[i]!, h = Math.min(trim.height, Math.floor(water - top - drop));
+      if (h > 0) put(new Texture({ source: tex.source, frame: new Rectangle(tex.frame.x, tex.frame.y, tex.frame.width, h), orig: tex.orig, trim: new Rectangle(trim.x, trim.y, trim.width, h) }), x, y + drop);
+    });
   };
   /** Tesla strikes that went off (for the discharge). */
   const zaps: { x: number; y: number; at: number }[] = [];
@@ -600,7 +613,8 @@ async function main() {
       kirovDrops(kirovTurn).forEach((drop, i) => {
         const falling = (now - drop) / (impacts[i]! - drop), shown = Math.floor((now - impacts[i]!) * ANIM_FPS / TICK_HZ);
         if (falling >= 0 && falling < 1) put(bombTex[kirovFrame]!, p.x, p.y - KIROV_UP * (1 - falling));
-        if (shown >= 0 && shown < kirovBlastTex.length) put(kirovBlastTex[shown]!, p.x, p.y);
+        const burst = naval ? kirovSplashTex : kirovBlastTex; // a bomb on the water splashes
+        if (shown >= 0 && shown < burst.length) put(burst[shown]!, p.x, p.y);
       });
       const gone = kirovTurn === playing ? 0 : (now - kirovTurn.lands!) / (1.5 * TICK_HZ);
       if (gone < 1) {
@@ -610,7 +624,8 @@ async function main() {
     }
     // The Desolator appears on its patch as its voice plays, facing the leading tank, deploys as the build-up ends,
     // then erupts there while its radiation lasts, fading out with it.
-    const desolators = radiation.map(({ x, y, from, left }) => ({ x, y, lands: from, alpha: left, facing: 0 }));
+    // On the water it stands only until it sinks.
+    const desolators = radiation.filter(({ x, y }) => !naval || race.sinks.some((s) => s.kind === 'desolator' && s.x === x && s.y === y && now < s.at)).map(({ x, y, from, left }) => ({ x, y, lands: from, alpha: left, facing: 0 }));
     const tank = playing?.picks[0]?.tank;
     if (playing?.event === 'desolator' && playing.patch && tank) {
       const called = playing.lands! - BIG_EVENTS.desolator.buildUp * TICK_HZ, p = ground(playing.patch.x, playing.patch.y), t = ground(tank.x / LEPTONS_PER_CELL, tank.y / LEPTONS_PER_CELL);
@@ -691,19 +706,18 @@ async function main() {
     }
     for (const strike of charging) if (!race.teslas.includes(strike)) zaps.push({ x: strike.x, y: strike.y, at: race.frame });
     charging = new Set(race.teslas);
-    const teslaAt = (x: number, y: number, alpha: number, tint: number) => {
+    /** The Tesla tank beside a target at (x, y) cells: its body and turret as `put` draws them, its emitter and its level. */
+    const teslaParts = (x: number, y: number) => {
       const z = level(Math.floor(x), Math.floor(y)), p = toScreen(x, y, z);
       // Beside the target: it takes no cell, so it is drawn half a cell off.
-      const sx = p.x - 22, sy = p.y + 6;
-      for (const tex of [teslaBody[8]!, teslaTurret[8]!]) {
-        const sprite = put(tex, sx, sy);
-        sprite.alpha = alpha;
-        sprite.tint = tint;
-      }
-      const ang = facingAngle(8), [px, py, pz] = tesla.pivot;
+      const sx = p.x - 22, sy = p.y + 6, ang = facingAngle(8), [px, py, pz] = tesla.pivot;
       const tp = projectModelPoint(px * Math.cos(ang) - py * Math.sin(ang), px * Math.sin(ang) + py * Math.cos(ang), pz);
-      fx.children[fxUsed - 1]!.position.set(sx + tp.sx, sy + tp.sy);
-      return { x: sx + tp.sx, y: sy + tp.sy - 8, z };
+      return { parts: [{ tex: teslaBody[8]!, x: sx, y: sy }, { tex: teslaTurret[8]!, x: sx + tp.sx, y: sy + tp.sy }], emitter: { x: sx + tp.sx, y: sy + tp.sy - 8, z } };
+    };
+    const teslaAt = (x: number, y: number, alpha: number, tint: number) => {
+      const { parts, emitter } = teslaParts(x, y);
+      for (const part of parts) Object.assign(put(part.tex, part.x, part.y), { alpha, tint });
+      return emitter;
     };
     for (const strike of race.teslas) {
       // Beside its target, where the target is drawn (thrown by a knockback, too).
@@ -718,11 +732,19 @@ async function main() {
       arcs(top.x, top.y, 10 + 40 * charge, 1 + Math.floor(charge * 4), 0xc8e8ff);
     }
     for (let i = zaps.length - 1; i >= 0; i--) {
-      const zap = zaps[i]!, age = (race.frame + a - zap.at) / (0.6 * TICK_HZ);
+      const zap = zaps[i]!, age = (race.frame + a - zap.at) / (SINK.tesla * TICK_HZ); // its discharge, which a sinking one goes down after
       if (age >= 1) { zaps.splice(i, 1); continue; }
-      const top = teslaAt(zap.x, zap.y, 1 - age, 0x80c0ff);
+      const top = teslaAt(zap.x, zap.y, naval ? 1 : 1 - age, naval ? 0xffffff : 0x80c0ff); // on the water it stays to sink, not shift out
       ring(zap.x, zap.y, top.z, 3).fill({ color: 0x9fd8ff, alpha: 0.45 * (1 - age) }).stroke({ color: 0xffffff, width: 3, alpha: 1 - age });
       arcs(top.x, top.y, 3 * 30 * Math.SQRT2, 8, 0xffffff);
+    }
+    // A Tesla tank or Desolator on the water goes down in place, leaving foam that fades out.
+    for (const s of race.sinks) {
+      const down = (now - s.at) / (SINK.takes * TICK_HZ), foam = (now - s.at) / (SINK.foam * TICK_HZ);
+      if (down < 0) continue;
+      const parts = s.kind === 'tesla' ? teslaParts(s.x, s.y).parts : [{ tex: desolatorTex[desolatorFrame(SINK.desolator, 0)]!, ...ground(s.x, s.y) }];
+      missiles.ellipse(parts[0]!.x, parts[0]!.y + 4, 22 + 10 * foam, 11 + 5 * foam).fill({ color: 0xdcf2ff, alpha: 0.6 * (1 - foam) });
+      if (down < 1) sinking(parts, down);
     }
     for (let i = fxUsed; i < fx.children.length; i++) fx.children[i]!.visible = false;
     drawOverlay?.(race, shot, chatLink?.online() === false, gameLink?.offline());

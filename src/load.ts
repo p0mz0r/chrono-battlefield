@@ -41,10 +41,15 @@ export interface CourseArt {
   /** The nuke falling (`nkmsldn`) and its mushroom cloud (`nukeanim`). */
   nuke: Sprite;
   mushroom: Sprite;
-  /** The Kirov airship (`zep`) and its bomb (`zbomb`), 32 facings each, and the bomb's blast (`explolrg`, from `BlimpHE`). */
+  /**
+   * The Kirov airship (`zep`) and its bomb (`zbomb`), 32 facings each, the bomb's blast (`explolrg`, from `BlimpHE`), and
+   * its splash on water: rulesmd `SplashList[min(Damage / 35, 2)]`, `[CombatDamage] SplashList=H2O_EXP3,H2O_EXP2,H2O_EXP1`
+   * and `[BlimpBomb] Damage=250`, so `h2o_exp1`.
+   */
   kirov: Sprite;
   bomb: Sprite;
   kirovBlast: Sprite;
+  kirovSplash: Sprite;
   /** The Desolator (`deso`), every frame of its SHP, in the theater's unit palette. */
   desolator: Sprite;
   ivan: Sprite & { sequence: import('./ra2/render/sequence.js').SequenceTable };
@@ -120,6 +125,7 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       kirov: sprite(prerenderAircraft(vfs, map.theater, 'zep', KIROV_FOOTPRINT_PX)),
       bomb: sprite(prerenderAircraft(vfs, map.theater, 'zbomb', BOMB_FOOTPRINT_PX)),
       kirovBlast: sprite(prerenderAnim(vfs, 'explolrg')),
+      kirovSplash: sprite(prerenderAnim(vfs, 'h2o_exp1')),
       desolator: sprite(prerenderAnim(vfs, 'deso', map.theater)),
       ivan: (async () => { const art = prerenderBridgeActor(vfs, map.theater, 'ivan'); return { ...await sprite(art), sequence: art.sequence }; })(),
       engineer: (async () => { const art = prerenderBridgeActor(vfs, map.theater, 'engineer'); return { ...await sprite(art), sequence: art.sequence }; })(),
