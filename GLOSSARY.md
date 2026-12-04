@@ -53,7 +53,7 @@ The vehicle a racer or bot drives on a land course: a Rhino. Rules written for t
 _Avoid_: Unit, vehicle, car
 
 **Ship**:
-The vessel a racer or bot drives on a naval course: an Allied Destroyer. Every rule for tanks holds for ships unless it names an exception. A ship keeps its whole hull clear of land and other ships, turns included, so it only takes bends it can turn in, and the first ship to a gap one hull wide goes through while the others wait.
+The vessel a racer or bot drives on a naval course: an Allied Destroyer. Every rule for tanks holds for ships unless it names an exception. A ship keeps its whole hull clear of land and other ships, turns included, so it only takes bends it can turn in, and the first ship to a gap one hull wide goes through while the others wait. On open water each ship sails its own line to a point of its own beside the next waypoint, so the field spreads out and ships pass slower or stopped ones.
 _Avoid_: Boat, destroyer (as the general term)
 
 **Bot**:

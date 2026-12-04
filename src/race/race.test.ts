@@ -1817,6 +1817,68 @@ describe('naval race', () => {
     }
     expect(race.racers.filter((r) => r.finishedAt !== undefined).length).toBeGreaterThanOrEqual(9); // the last still racing places last
   });
+
+  /** 60×14 open water, ten ships in the west, a waypoint at (30, 6), then a straight east to the finish at (56, 6). */
+  const straight = (): CourseFile => ({ ...naval([56, 6]), waypoints: [[30, 6]],
+    startGrid: [[2, 2], [5, 2], [2, 4], [5, 4], [2, 6], [5, 6], [2, 8], [5, 8], [2, 10], [5, 10]] });
+  const openSea = (): CellGrid => {
+    const g = grid(Array.from({ length: 14 }, () => '.'.repeat(60)));
+    return { ...g, float: { speed: g.speed as number[], deckSpeed: 0 } } as CellGrid;
+  };
+
+  it('spreads ten ships across a straight instead of one string', () => {
+    for (const seed of [7, 11, 23]) {
+      const race = createRace(loadCourse(straight(), MAP, openSea()), seed);
+      race.enabled.clear();
+      simulateRace(race, race.course);
+      const crossed = new Map<number, number>(); // ship → its y (cells) half way down the straight
+      while (race.phase !== 'results' && race.frame < 6000) {
+        tickRace(race);
+        for (const t of race.field.tanks) if (!crossed.has(t.id) && t.x / 256 >= 43) crossed.set(t.id, t.y / 256);
+      }
+      const ys = [...crossed.values()];
+      expect(ys.length).toBe(10);
+      // One string puts most ships on one line; spread ships hold at most 4 of the 10 on any line.
+      const lines = new Map<number, number>();
+      for (const y of ys) lines.set(Math.floor(y), (lines.get(Math.floor(y)) ?? 0) + 1);
+      expect(Math.max(...lines.values()), `seed ${seed}: ${ys.map((y) => y.toFixed(1))}`).toBeLessThanOrEqual(4);
+    }
+  });
+
+  /**
+   * Two ships on the straight's line to the waypoint at (30, 6), the rear one at (10, 6) and the front one at (16, 6),
+   * both facing east; `setup` slows the front one. Returns the frames until the rear one is 2 cells past it, failing on
+   * any overlap or ghosting.
+   */
+  const overtake = (seed: number, setup: (race: Race, rear: Racer, front: Racer) => void) => {
+    const race = createRace(loadCourse(straight(), MAP, openSea()), seed);
+    race.enabled.clear();
+    simulateRace(race, race.course, 2);
+    while (race.phase !== 'racing') tickRace(race);
+    const [rear, front] = race.racers as [Racer, Racer];
+    for (const [r, x] of [[rear, 10], [front, 16]] as const) { moveTank(race.field, r.tank!, { x, y: 6, deck: false }); r.tank!.facing = 16384; }
+    setup(race, rear, front);
+    const hull = race.field.hull!, a = rear.tank!, b = front.tank!;
+    for (let frame = 0; frame < 20 * TICK_HZ; frame++) {
+      tickRace(race);
+      if (hullsOverlap(hull, poseOf(a), poseOf(b))) expect.fail(`seed ${seed}: hulls overlap on frame ${frame}`);
+      if (a.ghost || b.ghost) expect.fail(`seed ${seed}: a ship ghosted on frame ${frame}`);
+      if (a.x - b.x >= 2 * 256) return frame;
+    }
+    return expect.fail(`seed ${seed}: the rear ship never passed`);
+  };
+
+  it('passes a stopped ship on open water within a bounded time, never overlapping it', () => {
+    for (const seed of [3, 7, 11, 23, 42]) {
+      expect(overtake(seed, (race, _, front) => { front.tank!.stunnedUntil = race.field.frame + 60 * TICK_HZ; })).toBeLessThan(8 * TICK_HZ);
+    }
+  });
+
+  it('passes a slower ship on open water when boosted, never overlapping it', () => {
+    for (const seed of [3, 7, 11, 23, 42]) {
+      expect(overtake(seed, (race, rear) => { rear.boostUntil = race.frame + 60 * TICK_HZ; })).toBeLessThan(15 * TICK_HZ);
+    }
+  });
 });
 
 describe('hype meter', () => {

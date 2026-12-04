@@ -1,4 +1,4 @@
-import { addTank, bow, createField, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, poseOf, random, SHIP_HULL, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
+import { addTank, bow, createField, drivable, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, poseOf, random, SHIP_HULL, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
 import { courseProgress, factoryCentre, factoryDoor, forkProgress, startFacing, type Course } from './course.js';
 import { bridgeInProgress, repairBridge, tickBridges, toggleBridge, type BridgeAction, type BridgeGrid } from './bridge.js';
 
@@ -225,6 +225,8 @@ export interface Racer {
   next: number;
   /** Alternate leg being driven; cleared on reaching its merge waypoint or a move. */
   fork: { from: number; nextVia: number } | undefined;
+  /** A ship's own aim (#288): the cell it sails for in place of waypoint `for`, beside it within reach, so ships spread out. */
+  aim: { for: Cell; at: Cell } | undefined;
   /** Course progress in cells along the ideal line. */
   progress: number;
   /** Race frame (since GO) the tank finished on. */
@@ -945,7 +947,7 @@ function move(race: Race, r: Racer, { landing, next }: Shift): void {
 }
 
 const racer = (race: Race, name: string, viewerId?: string): Racer =>
-  ({ viewerId, name, bot: viewerId === undefined, colour: race.racers.length, tank: undefined, next: 0, fork: undefined, progress: 0, finishedAt: undefined, tie: random(race.field), boostUntil: 0, shieldUntil: 0, stunUntil: 0, immunityUntil: 0, dronedUntil: 0, droneImmunityUntil: 0, protectedUntil: 0, botNext: 0, botV3Next: false, warp: undefined, knock: undefined, pull: undefined });
+  ({ viewerId, name, bot: viewerId === undefined, colour: race.racers.length, tank: undefined, next: 0, fork: undefined, aim: undefined, progress: 0, finishedAt: undefined, tie: random(race.field), boostUntil: 0, shieldUntil: 0, stunUntil: 0, immunityUntil: 0, dronedUntil: 0, droneImmunityUntil: 0, protectedUntil: 0, botNext: 0, botV3Next: false, warp: undefined, knock: undefined, pull: undefined });
 
 function launchV3(race: Race, firer: Racer, back: boolean): void {
   race.sounds.push('cannon', 'v3Launch');
@@ -1099,6 +1101,30 @@ export function tickRace(race: Race): void {
 
 const near = (tank: Tank, c: Cell) => !tank.cell.deck && Math.hypot(tank.x / 256 - c.x - 0.5, tank.y / 256 - c.y - 0.5) <= REACH;
 
+/** Cells either side of a waypoint a ship's aim may lie: rounded to a cell it stays within `REACH`, so reaching it reaches the waypoint. */
+const AIM_SPREAD = 1.5;
+
+/**
+ * A ship's aim for `waypoint` (#288): a seeded cell up to `AIM_SPREAD` across its approach, drawn afresh for each
+ * waypoint, so ships sail their own lines and none settles on one. The waypoint itself unless that cell is open water,
+ * two cells every way round (ADR 0011: a hull turns and sails on freely there, so the aim never strands a ship), and
+ * in the finish area for the finish.
+ */
+function aimFor(race: Race, r: Racer, waypoint: Cell): Cell {
+  if (r.aim?.for === waypoint) return r.aim.at;
+  const { course, field } = race, tank = r.tank!;
+  const dx = waypoint.x + 0.5 - tank.x / 256, dy = waypoint.y + 0.5 - tank.y / 256, d = Math.hypot(dx, dy) || 1;
+  const across = (random(field) * 2 - 1) * AIM_SPREAD;
+  const at = { x: Math.round(waypoint.x - (dy / d) * across), y: Math.round(waypoint.y + (dx / d) * across) };
+  // As `findRoute`'s open water: water `around` cells every way round, the reach of a hull turning and stepping on.
+  const hull = field.hull!, around = Math.ceil(hull.reach + hull.radius + 0.5);
+  let open = true;
+  for (let y = at.y - around; y <= at.y + around; y++) for (let x = at.x - around; x <= at.x + around; x++) open &&= drivable(field.grid, x, y);
+  const ok = open && (waypoint !== course.finish || course.finishArea.has(at.y * field.grid.width + at.x));
+  r.aim = { for: waypoint, at: ok ? at : waypoint };
+  return r.aim.at;
+}
+
 function drive(race: Race) {
   const { course, field } = race;
   race.frame++;
@@ -1192,9 +1218,15 @@ function drive(race: Race) {
       field.tanks.splice(field.tanks.indexOf(tank), 1); // the tank leaves the battlefield
       continue;
     }
-    const to = r.fork && course.forks.get(r.fork.from)!.via[r.fork.nextVia] || course.waypoints[r.next] || course.finish;
-    // ponytail: re-searches every frame while a goal stays unreachable (only after the grid changes, #44).
-    if (tank.goal?.x !== to.x || tank.goal.y !== to.y) if (tank.goal || !isDriving(tank)) orderMove(field, tank, to);
+    const waypoint = r.fork && course.forks.get(r.fork.from)!.via[r.fork.nextVia] || course.waypoints[r.next] || course.finish;
+    const to = field.hull ? aimFor(race, r, waypoint) : waypoint;
+    // ponytail: re-searches every frame while a goal stays unreachable (only after the grid changes, #44); a ship whose
+    // aim can't be reached searches twice that frame, then drops the aim for the leg.
+    if (tank.goal?.x !== to.x || tank.goal.y !== to.y) if (tank.goal || !isDriving(tank)) {
+      if (orderMove(field, tank, to) || to === waypoint) continue;
+      r.aim = { for: waypoint, at: waypoint }; // an aim a ship can't sail to falls back on the waypoint itself
+      orderMove(field, tank, waypoint);
+    }
   }
   if (!anyFinished && race.racers.some((r) => r.finishedAt !== undefined)) race.timer = race.finishFrames;
   else if (anyFinished) race.timer--;
