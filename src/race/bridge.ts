@@ -1,4 +1,4 @@
-import type { Bridge, CellGrid } from '../battlefield/grid.js';
+import { WATER, type Bridge, type CellGrid } from '../battlefield/grid.js';
 import { claims, findLanding, findRoute, hullCells, hullFits, hullsOverlap, moveTank, poseOf, random, sailing, stepTo, TICK_HZ, type Cell, type Field, type Hull, type Pose, type Spot, type Tank } from '../movement/index.js';
 import type { ChatResult, Race } from './race.js';
 
@@ -15,8 +15,6 @@ type Traveller = { tank: Tank; goals: Cell[]; finishes?: Cell[] };
 const index = (grid: BridgeGrid, spot: Cell) => spot.y * grid.width + spot.x;
 const same = (a: Spot, b: Spot) => a.x === b.x && a.y === b.y && a.deck === b.deck;
 
-/** A naval grid's speed for an open channel: rulesmd `[Water] Float=100%` (docs/naval-course-spec.md §2). */
-export const WATER = 1;
 /** How far (cells) a repair may move a ship off the strip: "nearby water" (spec §5). */
 const NEARBY = 3;
 
@@ -147,7 +145,8 @@ export const bridgeInProgress = (race: Race, label: string | undefined): boolean
 /** Chat effect for a course-labelled bridge. A refused collapse leaves both state and viewer cooldown unchanged. */
 export function toggleBridge(race: Race, label: string | undefined): ChatResult {
   const grid = race.bridgeGrid, id = labelledBridge(race, label);
-  if (!grid || id === undefined || id < 0) return { ok: false, reason: 'unknown bridge' };
+  // Ships sail under a high bridge: it is never in play at sea, even in a course file the editor didn't check.
+  if (!grid || id === undefined || id < 0 || (race.field.hull && grid.bridges[id]!.kind === 'high')) return { ok: false, reason: 'unknown bridge' };
   const bridge = grid.bridges[id]!;
   if (race.bridgeActions.some((a) => a.id === id)) return { ok: false, reason: 'ignored' };
   if (bridge.changedAt !== undefined && race.frame - bridge.changedAt < 10 * TICK_HZ) {

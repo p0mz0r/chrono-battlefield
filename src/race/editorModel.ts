@@ -1,7 +1,6 @@
-import type { CellGrid } from '../battlefield/grid.js';
+import { WATER, type CellGrid } from '../battlefield/grid.js';
 import { drivable, findRoute, hullFits, hullsOverlap, SHIP_HULL, spotSpeed, STEPS, type Cell } from '../movement/index.js';
 import { courseGrid, FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, obstacleCells, startFacing, type Course, type CourseFile, type LinePoint } from './course.js';
-import { WATER } from './bridge.js';
 import type { Race } from './race.js';
 
 /** The editor's working copy: a new course has no finish until the course maker places one. */

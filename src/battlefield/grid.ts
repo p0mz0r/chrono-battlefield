@@ -175,6 +175,9 @@ export function buildGrid(stock: Stock, tileAt: (t: IsoTile) => TmpTile | undefi
  */
 export const navalGrid = <G extends Pick<CellGrid, 'float'>>(grid: G): G => ({ ...grid, ...grid.float });
 
+/** A naval grid's speed for an open channel, where a low bridge went down: rulesmd `[Water] Float=100%` (docs/naval-course-spec.md §2). */
+export const WATER = 1;
+
 /** A building's foundation in cells from artmd `Foundation=WxH` (`Custom` uses `Foundation.X/Y`). */
 export function foundation(stock: Stock, type: string): [number, number] {
   const art = stock.artOf(type);
