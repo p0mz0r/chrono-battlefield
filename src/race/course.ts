@@ -103,6 +103,9 @@ export const factoryDoor = (f: Cell): Spot => ({ x: f.x + FACTORY_SIZE[0], y: f.
 /** Ground cell indices of a war factory's foundation. */
 export const factoryCells = (grid: { width: number }, f: Cell) => Array.from({ length: FACTORY_SIZE[0] * FACTORY_SIZE[1] }, (_, i) => (f.y + Math.floor(i / FACTORY_SIZE[0])) * grid.width + f.x + i % FACTORY_SIZE[0]);
 
+/** The facing a tank or ship starts on at start cell `c`: toward `first`, the first waypoint (or the finish). */
+export const startFacing = (c: Cell, first: Cell) => Math.round((Math.atan2(first.x - c.x, c.y - first.y) / (2 * Math.PI)) * 65536) & 0xffff;
+
 /** Finish area radius in cells (3 tanks wide). */
 export const FINISH_RADIUS = 1.5;
 

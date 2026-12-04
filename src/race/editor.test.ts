@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CellGrid } from '../battlefield/grid.js';
 import { mapHash, type CourseFile } from './course.js';
 import { closestSegment, createHistory, freeMapName, inspectCourse, mapUpload, trialKey, type CourseDraft } from './editorModel.js';
@@ -171,4 +171,38 @@ it('lists the cells a ship cannot enter when the course turns naval, keeping eve
   expect(JSON.stringify(draft)).toBe(placed);
   delete (draft as CourseDraft).type;
   expect(inspectCourse(draft, bytes, water).errors).toEqual([]);
+});
+
+describe('a naval course', () => {
+  /** 24×24 water, `open(x, y)` saying which cells are water. */
+  const sea = (open: (x: number, y: number) => boolean): CellGrid => {
+    const speed = Array.from({ length: 576 }, (_, i) => (open(i % 24, Math.floor(i / 24)) ? 1 : 0));
+    return { ...grid, width: 24, height: 24, land: Array(576).fill('Clear'), speed: Array(576).fill(1), level: Array(576).fill(0), ramp: Array(576).fill(0),
+      blocked: Array(576).fill(false), deck: Array(576).fill(-1), float: { speed, deckSpeed: 0 }, bridge: Array(576).fill(-1), bridges: [] };
+  };
+  const spread: [number, number][] = [[2, 2], [4, 2], [6, 2], [8, 2], [10, 2], [2, 5], [4, 5], [6, 5], [8, 5], [10, 5]];
+  const naval = (startGrid = spread): CourseFile => ({ ...file(), type: 'naval', startGrid, waypoints: [[20, 4]], laps: [], finish: [20, 18] });
+
+  it('needs room for ten ships on the start grid, clear of land and each other', () => {
+    const water = sea(() => true);
+    expect(inspectCourse(naval(), bytes, water).errors).toEqual([]);
+    const cramped = naval([...spread.slice(0, 9), [3, 2]]); // a ship's length behind start 1's bow
+    expect(inspectCourse(cramped, bytes, water).errors).toEqual(['Start 1 is too close to start 10 for two ships.', 'Start 2 is too close to start 10 for two ships.', 'Start 10 is too close to start 1 for two ships.']);
+    const ashore = sea((x, y) => !(x === 2 && y === 1)); // land just north of start 1, whose hull points east
+    expect(inspectCourse(naval(), bytes, ashore).errors).toEqual([]);
+    const beached = sea((x, y) => !(x === 3 && y === 2)); // land at start 1's bow and start 2's stern
+    expect(inspectCourse(naval(), bytes, beached).errors).toEqual(['Start 1 has no room for a ship.', 'Start 2 has no room for a ship.']);
+  });
+
+  it('rejects a route a ship can only take by clipping a bend too tight for its hull', () => {
+    // The start basin drains south through a one-cell channel that bends east at (5, 15) into the finish basin.
+    const basins = (x: number, y: number) => (y < 8 && x < 12) || (x >= 16 && y >= 12);
+    const bend = sea((x, y) => basins(x, y) || (x === 5 && y < 16) || (y === 15 && x >= 5));
+    const errors = inspectCourse({ ...naval(), waypoints: [] }, bytes, bend).errors;
+    expect(errors).toHaveLength(10);
+    expect(errors[0]).toBe('Start 1: a ship can\'t sail to 20,18.');
+    // Widened into a basin where it bends, the channel is sailable.
+    const turning = sea((x, y) => basins(x, y) || (x === 5 && y < 16) || (y === 15 && x >= 5) || (x >= 3 && x <= 7 && y >= 13 && y <= 17));
+    expect(inspectCourse({ ...naval(), waypoints: [] }, bytes, turning).errors).toEqual([]);
+  });
 });
