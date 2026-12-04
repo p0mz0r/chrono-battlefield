@@ -1116,7 +1116,10 @@ function aimFor(race: Race, r: Racer, waypoint: Cell): Cell {
   const dx = waypoint.x + 0.5 - tank.x / 256, dy = waypoint.y + 0.5 - tank.y / 256, d = Math.hypot(dx, dy) || 1;
   const across = (random(field) * 2 - 1) * AIM_SPREAD;
   const at = { x: Math.round(waypoint.x - (dy / d) * across), y: Math.round(waypoint.y + (dx / d) * across) };
-  const open = [-2, -1, 0, 1, 2].every((oy) => [-2, -1, 0, 1, 2].every((ox) => drivable(field.grid, at.x + ox, at.y + oy)));
+  // As `findRoute`'s open water: water `around` cells every way round, the reach of a hull turning and stepping on.
+  const hull = field.hull!, around = Math.ceil(hull.reach + hull.radius + 0.5);
+  let open = true;
+  for (let y = at.y - around; y <= at.y + around; y++) for (let x = at.x - around; x <= at.x + around; x++) open &&= drivable(field.grid, x, y);
   const ok = open && (waypoint !== course.finish || course.finishArea.has(at.y * field.grid.width + at.x));
   r.aim = { for: waypoint, at: ok ? at : waypoint };
   return r.aim.at;
@@ -1217,10 +1220,12 @@ function drive(race: Race) {
     }
     const waypoint = r.fork && course.forks.get(r.fork.from)!.via[r.fork.nextVia] || course.waypoints[r.next] || course.finish;
     const to = field.hull ? aimFor(race, r, waypoint) : waypoint;
-    // ponytail: re-searches every frame while a goal stays unreachable (only after the grid changes, #44).
+    // ponytail: re-searches every frame while a goal stays unreachable (only after the grid changes, #44); a ship whose
+    // aim can't be reached searches twice that frame, then drops the aim for the leg.
     if (tank.goal?.x !== to.x || tank.goal.y !== to.y) if (tank.goal || !isDriving(tank)) {
-      // An aim a ship can't sail to falls back on the waypoint itself.
-      if (!orderMove(field, tank, to) && to !== waypoint) orderMove(field, tank, r.aim!.at = waypoint);
+      if (orderMove(field, tank, to) || to === waypoint) continue;
+      r.aim = { for: waypoint, at: waypoint }; // an aim a ship can't sail to falls back on the waypoint itself
+      orderMove(field, tank, waypoint);
     }
   }
   if (!anyFinished && race.racers.some((r) => r.finishedAt !== undefined)) race.timer = race.finishFrames;
