@@ -15,8 +15,8 @@ export const KIROV_FOOTPRINT_PX = 140, BOMB_FOOTPRINT_PX = 16;
 export const LEPTONS_PER_VOXEL = 256 / (30 * Math.SQRT2);
 /** On-screen Magnetron hull width in px: bigger than a Rhino, so the big event reads on stream. */
 export const MAGNETRON_FOOTPRINT_PX = 80;
-/** On-screen Destroyer (`dest`) length in px: reduced scale, between a Rhino and true scale (about 2.25 Rhinos), so a field fits the water. */
-export const SHIP_FOOTPRINT_PX = Math.round(1.5 * RHINO_FOOTPRINT_PX);
+/** On-screen Destroyer (`dest`) length in px: reduced scale, 2 Rhinos (the owner's pick from Tsunami renders) where true scale is about 2.25. */
+export const SHIP_FOOTPRINT_PX = 2 * RHINO_FOOTPRINT_PX;
 
 export interface RhinoArt {
   /** 32 hull facings, frame i = facing i × 360°/32 clockwise from north (-y); a Rhino's repeat per tilt (`tiltOf`). */
