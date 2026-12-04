@@ -49,8 +49,12 @@ The short 3-2-1 after the join window closes, ending with every tank driving off
 _Avoid_: Join window, starting countdown
 
 **Tank**:
-The unit on the battlefield, owned by a racer or driven as a bot.
+The vehicle a racer or bot drives on a land course: a Rhino. Rules written for tanks apply to ships too unless they say otherwise.
 _Avoid_: Unit, vehicle, car
+
+**Ship**:
+The vessel a racer or bot drives on a naval course: an Allied Destroyer. Every rule for tanks holds for ships unless it names an exception.
+_Avoid_: Boat, destroyer (as the general term)
 
 **Bot**:
 A tank in the race that no racer owns, added to fill a thin field and labelled as a bot; it competes and places like any other tank.
@@ -61,7 +65,7 @@ The colour a tank races in, given in join order (bots after the racers) from a f
 _Avoid_: Team colour, player colour
 
 **Finish area**:
-The marked circle of cells, three tanks wide, around a course's finish cell; a tank that enters it with no waypoints left has finished and leaves the battlefield.
+The marked circle of cells, three tanks wide, around a course's finish cell. With no waypoints left, a tank finishes on entering it and a ship as soon as its bow tip touches it; either leaves the battlefield immediately.
 _Avoid_: Finish line, goal
 
 **Finish timer**:
@@ -89,7 +93,7 @@ A short, visible spell after a stun ends during which no stun can hit the tank a
 _Avoid_: Shield, invulnerability
 
 **Drone immunity**:
-30 s after a terror drone lets go of a tank during which no war factory sends one at it again; a shield that blocked a drone on its way gives none.
+30 s after a terror drone or giant squid lets go of a tank during which no war factory sends one at it again; a shield that blocked a drone on its way gives none.
 _Avoid_: Stun immunity, cooldown
 
 **War factory**:
@@ -100,12 +104,20 @@ _Avoid_: Spawner, factory hazard
 A small robot from a war factory that drives over the ground, faster than a tank and round anything a tank can't cross, to a random tank in range that has no drone immunity or shield, latches on, and rattles it along at a fifth of its speed for 5 s, on top of boost, radiation and a stun; it never stops or destroys the tank. A shield raised with one on makes it let go at once. A tank swapped by the Chronosphere hands it to the tank that takes its place.
 _Avoid_: Spider, parasite
 
+**Naval shipyard**:
+A war factory's counterpart on a naval course: a Soviet naval shipyard the course maker places on the water beside the course, part of the course file; ships sail round it. While a ship still racing is within its range, it sends out a giant squid as often as a war factory sends a drone.
+_Avoid_: War factory, shipyard drone base
+
+**Giant squid**:
+A terror drone's counterpart on a naval course: it swims from a naval shipyard to a random ship in range that has no drone immunity or shield, grabs it, and holds it still, shaking, for as long as a terror drone's slowing would cost; it never destroys the ship. Every other terror drone rule holds for it.
+_Avoid_: Kraken, octopus, terror drone
+
 **Target protection**:
 A short, visible spell after a harmful audience interaction aimed at a tank by name lands, during which nobody can name that tank as a target; it can still be hit at random or by accident.
 _Avoid_: Cooldown, immunity
 
 **Boost**:
-An audience interaction giving a tank a short burst of extra speed; any viewer may boost any tank, and boosting again restarts the burst rather than adding to it.
+An audience interaction giving a tank a short burst of extra speed, with another boost restarting the burst rather than adding to it. Without a name, it boosts the viewer's own tank while it is still racing, or a random tank for a non-racer or a racer who has finished; any viewer may name a tank still racing to boost it instead, and every boost is held to the viewer's cooldown, from chat and the Twitch extension alike.
 _Avoid_: Nitro, speed-up
 
 **Shield**:
@@ -121,7 +133,7 @@ An audience interaction a racer fires forward or backward from their own tank in
 _Avoid_: Green shell, missile
 
 **Tesla strike**:
-An audience interaction in which a Tesla tank chronoshifts in beside a random tank still racing, stuns every tank near it after a short visible charge, and chronoshifts out. Set off by a redemption of the game's Tesla reward, or for free from the Twitch extension's button; never a chat command. Both ways share its global cooldown, and the button is not held to the viewer cooldown. Unlike a paid event it never waits in the event queue.
+An audience interaction in which a Tesla tank chronoshifts in beside a random tank still racing, stuns every tank near it after a short visible charge, and chronoshifts out; on a naval course it lands on the water and sinks instead of shifting out. Set off by a redemption of the game's Tesla reward, or for free from the Twitch extension's button; never a chat command. Both ways share its global cooldown, and the button is not held to the viewer cooldown. Unlike a paid event it never waits in the event queue.
 _Avoid_: Area strike, nuke, artillery
 
 **Knockback**:
@@ -145,7 +157,7 @@ An effect that puts a tank instantly onto another drivable cell, such as being s
 _Avoid_: Teleport, warp, respawn
 
 **Ghosting**:
-A short, visible spell in which a tank stuck behind other tanks for too long drives through them until it stands on a free cell.
+A short, visible spell in which a tank stuck behind other tanks for too long drives through them until it stands on a free cell. A ship ghosts until its whole hull is clear of other ships; ghosting never passes through impassable terrain.
 _Avoid_: Noclip, unstuck
 
 **Audience interaction**:
@@ -185,11 +197,11 @@ A paid event: an airship appears over the course a few cells ahead of the leadin
 _Avoid_: Zeppelin, blimp, airstrike
 
 **Desolator**:
-A paid event that leaves radiation on the ideal line just ahead of the leading tank for about 15 s.
+A paid event that leaves radiation on the ideal line just ahead of the leading tank for about 15 s. On a naval course the Desolator drops onto the water, leaves its radiation and sinks.
 _Avoid_: Rad cannon, slow trap
 
 **Magnetron**:
-A paid event set off by a redemption of the game's Magnetron reward, or for free from the Twitch extension's button (one waiting per viewer), both held to its global cooldown: a Yuri Magnetron appears behind a random tank from the front half of the tanks still racing, an odd count rounded up, holds it in its beam through the build-up, then lets it go into a **Pull**. A target that finishes first is replaced at once; a shielded target, or none with somewhere to land, fizzles it.
+A paid event set off by a redemption of the game's Magnetron reward, or for free from the Twitch extension's button (one waiting per viewer), both held to its global cooldown: a Yuri Magnetron appears behind (on a naval course: on the land nearest that spot) a random tank from the front half of the tanks still racing, an odd count rounded up, holds it in its beam through the build-up, then lets it go into a **Pull**. A target that finishes first is replaced at once; a shielded target, or none with somewhere to land, fizzles it.
 _Avoid_: Magnet, tractor beam, grab
 
 **Pull**:
@@ -239,7 +251,7 @@ The operator's one login to their Twitch channel, made off stream in setup, whic
 _Avoid_: Token, auth, account link
 
 **Redemption**:
-A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown, but to its reward's global cooldown: one during it is refunded. The game's two rewards are the Magnetron and the Tesla strike: Twitch direct creates each at the price the operator names when the game first asks; with Streamer.bot the operator makes them by hand. A Tesla redemption is fulfilled when the strike goes off, and refunded with no tank to strike or when the race ends first. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
+A viewer spending channel points on one of the game's rewards to set off an audience interaction; it is fulfilled when the interaction lands and refunded when it fails. Never a chat command, and not held to the viewer cooldown, but to its reward's global cooldown: one during it is refunded. The game's two rewards are the Magnetron and the Tesla strike: Twitch direct creates each at the price the operator names when the game first asks, or from setup's Channel-point rewards section, where the operator later changes its cost or deletes it (its waiting redemptions refunded first); with Streamer.bot the operator makes them by hand, and that section sends cost changes through the settle action. A Tesla redemption is fulfilled when the strike goes off, and refunded with no tank to strike or when the race ends first. Redemptions of the Kirov, Desolator and Chronosphere rewards it had before those became cheers only are refunded. With Twitch direct, viewers see the game's rewards only while a real race runs, and never one switched off in race setup; Streamer.bot operators manage their rewards' visibility themselves.
 _Avoid_: Reward, purchase, chat command
 
 **Settlement**:
@@ -317,6 +329,18 @@ _Avoid_: Battlefield, scenario
 A start grid, ordered waypoints and a finish area laid over a battlefield; tanks find their own way between waypoints. One battlefield can carry many courses.
 _Avoid_: Path, track, route
 
+**Land course**:
+A course raced on land cells and bridges; water is impassable. Every course is a land course unless its course maker made it naval.
+_Avoid_: Ground course, normal course
+
+**Naval course**:
+A course raced by Allied Destroyers on water only; land and beach are impassable. A course is land or naval for every race run on it, never mixed.
+_Avoid_: Naval mode, game mode, sea course
+
+**Course obstacle**:
+An island or wreck the course maker places on a naval course to shape the water ships can sail through. It belongs to that course and stays fixed throughout a race, separate from the battlefield's own scenery and naval shipyards.
+_Avoid_: Hazard, buoy gate
+
 **Course file**:
 One file, `<name>.rhino-course.json`, that carries a course to an operator, with its custom map inside when it has one; the operator imports it in race setup, or puts it in the `courses` folder beside the exe, where a release's own course files also arrive with the update.
 _Avoid_: Course pack, map pack, export
@@ -346,7 +370,7 @@ The unfinished tank with the most course progress.
 _Avoid_: Leader, first place, pole
 
 **Bridge**:
-A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes.
+A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. A Crazy Ivan plants a bomb by a randomly chosen repair hut; tanks keep crossing through its three-second ticking fuse, and those caught on the bridge return to their entry end and reroute. An Engineer walks into a hut to repair it. Another command while either actor is working is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes. On a naval course a low bridge is a wall for ships: destroying it opens the channel, and repairing it closes it again, as long as every unfinished ship can still reach the finish. Ships pass under high bridges, which are never in play there.
 _Avoid_: Overpass
 
 **Install**:

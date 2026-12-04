@@ -67,3 +67,13 @@ it('keeps forks in exported courses and rejects malformed fork references', asyn
   delete withFork.forks[0]!.weight;
   expect((await readCourseFile('old-fork.rhino-course.json', exportCourse(withFork), installMaps)).course.forks).toEqual(withFork.forks);
 });
+
+it('reads a course file from before course types as land and writes it back byte for byte; a naval course keeps its type', async () => {
+  const old = exportCourse(course('install', install));
+  const back = await readCourseFile('hills.rhino-course.json', old, installMaps);
+  expect('type' in back.course).toBe(false);
+  expect(exportCourse(back.course)).toBe(old);
+  const naval = exportCourse({ ...course('install', install), type: 'naval' });
+  expect((await readCourseFile('bay.rhino-course.json', naval, installMaps)).course.type).toBe('naval');
+  await expect(readCourseFile('air.rhino-course.json', naval.replace('"naval"', '"air"'), installMaps)).rejects.toThrow('not a Rhino Race course file');
+});

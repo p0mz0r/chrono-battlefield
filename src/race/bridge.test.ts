@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { addTank, createField, findRoute, orderMove, type Tank } from '../movement/index.js';
+import { addTank, createField, findRoute, moveTank, orderMove, type Tank } from '../movement/index.js';
 import type { CellGrid } from '../battlefield/grid.js';
 import { destroyBridge, repairBridge } from './bridge.js';
 import { loadCourse, mapHash, type CourseFile } from './course.js';
-import { chat, createRace, openJoinWindow, tickRace } from './race.js';
+import { chat, createRace, endRace, openJoinWindow, tickRace } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
+import { bridgeLabels } from './view.js';
 
 function grid(rows: string[], kind: 'high' | 'low'): CellGrid {
   const width = rows[0]!.length, cells = rows.join(''), n = cells.length;
@@ -13,9 +14,9 @@ function grid(rows: string[], kind: 'high' | 'low'): CellGrid {
   return {
     width, height: rows.length, land: new Array(n).fill('Clear'),
     speed: Array.from(cells, (c) => c === '~' || (kind === 'high' && c === '=') ? 0 : 1),
-    level: Array.from(cells, (c) => c === '.' ? 4 : 0), ramp: new Array(n).fill(0),
+    level: Array.from(cells, (c) => c === '.' && kind === 'high' ? 4 : 0), ramp: new Array(n).fill(0),
     blocked: new Array(n).fill(false), deck: Array.from(cells, (c) => (c === '=' || c === '+') && kind === 'high' ? 4 : -1),
-    bridge, bridges: [{ kind, cells: span }],
+    deckSpeed: 1, float: { speed: new Array(n).fill(0), deckSpeed: 0 }, bridge, bridges: [{ kind, cells: span }],
   };
 }
 
@@ -52,6 +53,18 @@ describe('bridges in play', () => {
     expect(g.speed[8]).toBe(before);
   });
 
+  it('still collapses when a tank occupies the only landing on the entry bank', () => {
+    const g = grid(['.===.'], 'low'), field = createField(g, 1);
+    const caught = addTank(field, { x: 2, y: 0 });
+    const entries = new Map([[caught, { x: 0, y: 0, deck: false }]]);
+    const travellers = [racer(caught, [{ x: 0, y: 0 }])];
+    expect(destroyBridge(g, field, 0, travellers, entries, true)).toBe(true);
+    addTank(field, { x: 0, y: 0 });
+    expect(destroyBridge(g, field, 0, travellers, entries)).toBe(true);
+    expect(caught.cell).toEqual({ x: 0, y: 0, deck: false });
+    expect(caught.ghost).toBe(true);
+  });
+
   it('checks the remaining waypoint leg as well as the finish', () => {
     const g = grid(['~~~~~', '.===.', '.~~~.', '.~~~.'], 'high'), field = createField(g, 1);
     const tank = addTank(field, { x: 0, y: 3 });
@@ -78,17 +91,97 @@ describe('bridges in play', () => {
     for (let i = 0; i < 4 * TICK_HZ; i++) tickRace(race);
     expect(race.phase).toBe('racing');
     const say = (viewerId: string) => chat(race, { viewerId, name: viewerId, text: '!bridge B1' });
-    expect(say('a')).toEqual({ ok: true, reason: 'bridge B1 destroyed' });
-    expect(race.feed).toEqual(['a destroyed bridge B1']);
-    expect(g.speed[17]).toBe(0);
-    expect(say('b')).toEqual({ ok: false, reason: 'bridge cooldown 10 s' });
-    expect(race.cooldowns.has('b')).toBe(false);
-    expect(race.feed.at(-1)).toContain('bridge cooldown 10 s');
-    race.frame += 10 * TICK_HZ;
-    expect(say('b')).toEqual({ ok: true, reason: 'bridge B1 repaired' });
-    expect(race.feed.at(-1)).toBe('b repaired bridge B1');
+    expect(say('a')).toEqual({ ok: true, reason: 'bridge B1 demolition started' });
+    expect(race.feed).toEqual(['a sent Crazy Ivan to bridge B1']);
     expect(g.speed[17]).toBe(1);
-    expect(say('b')).toEqual({ ok: false, reason: 'cooldown 60 s' });
+    expect(race.bridgeActions).toHaveLength(1);
+    expect(say('a')).toEqual({ ok: false, reason: 'ignored' });
+    expect(say('b')).toEqual({ ok: false, reason: 'ignored' });
+    expect(race.feed).toEqual(['a sent Crazy Ivan to bridge B1']);
+    expect(race.cooldowns.has('b')).toBe(false);
+    race.frame += 4 * TICK_HZ - 1;
+    tickRace(race);
+    expect(g.speed[17]).toBe(0);
+    expect(race.bridgeActions).toHaveLength(0);
+    expect(say('b')).toEqual({ ok: false, reason: 'bridge cooldown 6 s' });
+    expect(race.cooldowns.has('b')).toBe(false);
+    expect(race.feed.at(-1)).toContain('bridge cooldown 6 s');
+    race.frame += 10 * TICK_HZ;
+    expect(say('b')).toEqual({ ok: true, reason: 'bridge B1 repair started' });
+    expect(race.feed.at(-1)).toBe('b sent an Engineer to bridge B1');
+    expect(g.speed[17]).toBe(0);
+    race.frame += TICK_HZ - 1;
+    tickRace(race);
+    expect(g.speed[17]).toBe(1);
+    expect(say('b')).toEqual({ ok: false, reason: 'cooldown 59 s' });
+  });
+
+  it.each([false, true])('returns a tank crossing during the fuse to its entry end (from right: %s)', (fromRight) => {
+    const g = grid(Array.from({ length: 6 }, (_, y) => y === 3 ? '..........=========.....................' : '.'.repeat(40)), 'low');
+    g.bridges[0]!.huts = [{ x: 9, y: 2 }, { x: 19, y: 2 }];
+    const map = new TextEncoder().encode('fuse crossing');
+    const file: CourseFile = {
+      name: 'Fuse', map: 'test.map', mapHash: mapHash(map), source: 'shipped', author: 'tests', link: '',
+      startGrid: Array.from({ length: 10 }, (_, x): [number, number] => [x, 0]),
+      waypoints: [], laps: [], finish: [fromRight ? 0 : 39, 3], bridges: [[10, 3]],
+    };
+    const race = createRace(loadCourse(file, map, g), 1);
+    openJoinWindow(race, { joinSeconds: 1 });
+    chat(race, { viewerId: 'r', name: 'Racer', text: '!rhino' });
+    for (let i = 0; i < 4 * TICK_HZ; i++) tickRace(race);
+    for (const r of race.racers) { r.botNext = Infinity; r.tank!.stunnedUntil = Infinity; }
+    const tank = race.racers.find((r) => !r.bot)!.tank!;
+    moveTank(race.field, tank, { x: fromRight ? 19 : 9, y: 3, deck: false });
+    tank.facing = fromRight ? 49152 : 16384;
+    tank.stunnedUntil = 0;
+    expect(chat(race, { viewerId: 'v', name: 'Viewer', text: '!bridge B1' }).ok).toBe(true);
+    expect(g.bridges[0]!.huts).toContainEqual(race.bridgeActions[0]!.hut);
+    expect(race.bridgeActions[0]!.target).toEqual({ ...race.bridgeActions[0]!.hut, deck: false });
+    for (let i = 0; i < TICK_HZ; i++) tickRace(race);
+    expect(g.bridges[0]!.destroyed).toBeUndefined();
+    expect(race.sounds.filter((s) => s === 'bridgeTick')).toHaveLength(1);
+    expect(g.bridge[tank.cell.y * g.width + tank.cell.x]).toBe(0);
+    tank.stunnedUntil = Infinity;
+    for (let i = 0; i < 3 * TICK_HZ - 1; i++) tickRace(race);
+    expect(g.speed[3 * g.width + 10]).toBe(1);
+    tickRace(race);
+    expect(g.bridges[0]!.destroyed).toBe(true);
+    expect(tank.cell).toEqual({ x: fromRight ? 19 : 9, y: 3, deck: false });
+    expect(tank.ahead).toEqual([]);
+    tank.stunnedUntil = 0;
+    for (let i = 0; i < 7 * TICK_HZ; i++) tickRace(race);
+    expect(fromRight ? tank.cell.x < 9 : tank.cell.x > 19).toBe(true);
+  });
+
+  it('checks pending bombs together and cancels actors at race end', () => {
+    const g = grid(Array.from({ length: 10 }, (_, y) => y === 3 || y === 6 ? '..===..' : '..~~~..'), 'low');
+    const second = [6 * 7 + 2, 6 * 7 + 3, 6 * 7 + 4];
+    g.bridges[0]!.cells = g.bridges[0]!.cells.filter((i) => !second.includes(i));
+    g.bridges.push({ kind: 'low', cells: second });
+    for (const i of second) g.bridge[i] = 1;
+    const map = new TextEncoder().encode('two crossings');
+    const file: CourseFile = {
+      name: 'Two crossings', map: 'test.map', mapHash: mapHash(map), source: 'shipped', author: 'tests', link: '',
+      startGrid: Array.from({ length: 10 }, (_, y): [number, number] => [0, y]),
+      waypoints: [], laps: [], finish: [6, 5], bridges: [[3, 6], [3, 3]],
+    };
+    const race = createRace(loadCourse(file, map, g), 1);
+    openJoinWindow(race, { joinSeconds: 1 });
+    chat(race, { viewerId: 'r', name: 'Racer', text: '!rhino' });
+    for (let i = 0; i < 4 * TICK_HZ; i++) tickRace(race);
+    const labels = bridgeLabels(file.bridges, { grid: g, objects: [], images: [] }, (x, y) => ({ x, y }));
+    expect(labels.map(({ id, text }) => ({ id, text }))).toEqual([{ id: 1, text: 'B1' }, { id: 0, text: 'B2' }]);
+    const say = (text: string) => chat(race, { viewerId: text, name: 'Viewer', text });
+    expect(say(`!bridge ${labels[0]!.text}`).ok).toBe(true);
+    expect(race.bridgeActions[0]!.id).toBe(labels[0]!.id);
+    expect(say(`!bridge ${labels[1]!.text}`)).toEqual({ ok: false, reason: 'bridge B2 refused: route to finish lost' });
+    expect(race.bridgeActions).toHaveLength(1);
+    expect(g.speed[3 * 7 + 3]).toBe(1);
+    expect(g.speed[6 * 7 + 3]).toBe(1);
+    endRace(race);
+    expect(race.bridgeActions).toEqual([]);
+    for (let i = 0; i < 5 * TICK_HZ; i++) tickRace(race);
+    expect(g.bridges[0]!.destroyed).toBeUndefined();
   });
 
   it('shows a refused collapse in the feed without spending viewer cooldown', () => {
@@ -108,5 +201,7 @@ describe('bridges in play', () => {
     expect(race.feed.at(-1)).toContain(result.reason);
     expect(race.cooldowns.has('v')).toBe(false);
     expect(g.deck[5 * g.width + 2]).toBe(4);
+    expect(race.bridgeActions).toEqual([]);
+    expect(race.sounds).not.toContain('bridgeTick');
   });
 });

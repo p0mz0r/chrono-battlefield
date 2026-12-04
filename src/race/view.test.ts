@@ -1,5 +1,27 @@
 import { expect, it } from 'vitest';
-import { paintNames, readable, thrownAt } from './view.js';
+import { bridgeLabels, paintNames, readable, thrownAt } from './view.js';
+import type { CellGrid } from '../battlefield/grid.js';
+
+it('labels only bridges in play in course order, beside their decks and huts, even after destruction and repair', () => {
+  const grid: CellGrid = {
+    width: 10, height: 10, land: Array(100).fill('Clear'), speed: Array(100).fill(1),
+    level: Array(100).fill(0), ramp: Array(100).fill(0), blocked: Array(100).fill(false),
+    deck: Array(100).fill(-1), deckSpeed: 1, float: { speed: Array(100).fill(0), deckSpeed: 0 }, bridge: Array(100).fill(-1),
+    bridges: [{ kind: 'low', cells: [22, 23] }, { kind: 'low', cells: [55] },
+      { kind: 'high', cells: [66, 67], huts: [{ x: 8, y: 6 }] }],
+  };
+  grid.bridges.forEach((bridge, id) => bridge.cells.forEach((i) => { grid.bridge[i] = id; }));
+  const field = { grid, objects: [{ image: 0, x: 150, y: 70, z: 0, kind: 'building' as const, cellX: 8, cellY: 6 }], images: [{ width: 80 }] };
+  const project = (x: number, y: number, z: number) => ({ x: (x - y) * 30, y: (x + y - z) * 15 });
+  const labels = () => bridgeLabels([[7, 6], [2, 2]], field, project);
+  expect(labels()).toEqual([{ id: 2, text: 'B1', x: 230, y: 142.5 }, { id: 0, text: 'B2', x: 60, y: 82.5 }]);
+  grid.bridges[2]!.destroyed = true;
+  grid.deck.fill(-1);
+  expect(labels()[0]).toEqual({ id: 2, text: 'B1', x: 230, y: 142.5 });
+  grid.bridges[2]!.destroyed = false;
+  expect(labels()).toHaveLength(2);
+  expect(bridgeLabels([], field, project)).toEqual([]);
+});
 
 it('paints whole racer names in their colour, escaped, and leaves the rest of a feed line alone', () => {
   const names = new Map([['Kane', '#ff1919'], ['Kane#2', '#2269d4'], ['<b>', '#fcff10']]);

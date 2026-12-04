@@ -1,6 +1,6 @@
 # Streamer.bot settle action
 
-On the Streamer.bot chat source ([ADR 0008](adr/0008-streamer-bot-or-twitch-direct.md)), the game settles each redemption by sending `DoAction` over Streamer.bot's WebSocket to one action the operator imports. This is the contract that action must meet (`src/chat/streamerBot.ts`).
+On the Streamer.bot chat source ([ADR 0008](adr/0008-streamer-bot-or-twitch-direct.md)), the game settles each redemption, and changes a reward's cost from setup, by sending `DoAction` over Streamer.bot's WebSocket to one action the operator imports. This is the contract that action must meet (`src/chat/streamerBot.ts`).
 
 ## The request
 
@@ -26,6 +26,21 @@ The action should mark the redemption fulfilled (C# `TwitchRedemptionFulfill`, o
 
 Cheers are never settled, and YouTube and Kick paid events are ignored.
 
+## Changing a reward's cost
+
+Setup's Channel-point rewards section ([#284](https://github.com/p0mz0r/chrono-battlefield/issues/284)) sends the same action a cost instruction:
+
+```json
+{
+  "request": "DoAction",
+  "id": "rhino-cost-tesla",
+  "action": { "name": "Rhino Race settle" },
+  "args": { "reward": "Tesla", "outcome": "cost", "cost": 300 }
+}
+```
+
+The action finds the reward by title (trimmed, ignoring case, as the game matches redemptions) through `CPH.TwitchGetRewards()` and calls `CPH.UpdateRewardCost(id, cost)` ([research](research/streamer-bot-reward-cost.md)). `UpdateRewardCost` returns nothing and `DoAction` sends nothing back, so the game can't read the live cost: setup shows the cost last set from it, says the change was sent, and asks the operator to check it on Twitch. An action imported before this logs the unknown `outcome` and changes nothing, so operators re-import it. Making and deleting rewards stays with the operator, in Streamer.bot.
+
 ## Pausing a reward
 
 The Tesla strike and the Magnetron have a 30 s cooldown shared by the whole chat ([#251](https://github.com/p0mz0r/chrono-battlefield/issues/251)). While it runs, the game pauses that reward on Twitch through the same action, and unpauses it when it ends ([#253](https://github.com/p0mz0r/chrono-battlefield/issues/253)):
@@ -41,7 +56,7 @@ The Tesla strike and the Magnetron have a 30 s cooldown shared by the whole chat
 
 `outcome` is `paused` or `unpaused`; there is no `redemptionId` or `rewardId`. The action finds the reward by title among the channel's rewards (C# `TwitchGetRewards`, trimmed, ignoring case), since the game learns a reward's ID only from a redemption and an extension press can start a cooldown before anyone redeemed it. It then calls `PauseReward` or `UnPauseReward` ([research](research/streamer-bot-pause-reward.md)).
 
-As with Twitch direct, a reward is paused only during a real race (not a trial race) with its switch on in race setup, so a race that ends mid-cooldown unpauses it. The game sends these only for rewards it knows were made. It tells Streamer.bot each reward's state on every connection, which unpauses one a crash left paused, and unpauses any paused reward when the page goes away or the chat source closes. A redemption that arrives during a cooldown anyway is still refunded. An action imported before this change logs an unknown `outcome` warning for these requests and pauses nothing, so redemptions during a cooldown are refunded as before; re-importing it from install setup (`F2`) adds the pause.
+As with Twitch direct, a reward is paused only during a real race (not a trial race) with its switch on in race setup, so a race that ends mid-cooldown unpauses it. The game sends these only for rewards it knows were made. It tells Streamer.bot each reward's state on every connection, which unpauses one a crash left paused, and unpauses any paused reward when the page goes away or the chat source closes. A redemption that arrives during a cooldown anyway is still refunded. An action imported before this change logs an unknown `outcome` warning for these requests and pauses nothing, so redemptions during a cooldown are refunded as before; re-importing it from setup's Streamer.bot step adds the pause.
 
 ## The shipped action
 

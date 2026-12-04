@@ -13,6 +13,7 @@ export interface Bridge {
   /** Cell indices (`y * width + x`). */
   cells: number[];
   /** Runtime state while this bridge is in play. */
+  huts?: { x: number; y: number }[];
   destroyed?: boolean;
   intactSpeed?: number[];
   changedAt?: number;
@@ -35,8 +36,12 @@ export interface CellGrid {
   ramp: number[];
   /** Hard blockers: a tree, wall or building stands on the cell. */
   blocked: boolean[];
-  /** High-bridge deck level (cell level + 4), or -1 where there is no deck. The deck drives at `Track=` Road speed. */
+  /** High-bridge deck level (cell level + 4), or -1 where there is no deck. */
   deck: number[];
+  /** Speed on a high-bridge deck: rulesmd `[Road] Track=`. */
+  deckSpeed: number;
+  /** The same speeds for a `Float=` unit (a ship), which `navalGrid` swaps in. */
+  float: { speed: number[]; deckSpeed: number };
   /** Index into `bridges`, or -1. */
   bridge: number[];
   bridges: Bridge[];
@@ -69,6 +74,8 @@ export function buildGrid(stock: Stock, tileAt: (t: IsoTile) => TmpTile | undefi
     ramp: new Array<number>(n).fill(0),
     blocked: new Array<boolean>(n).fill(false),
     deck: new Array<number>(n).fill(-1),
+    deckSpeed: 0,
+    float: { speed: new Array<number>(n).fill(0), deckSpeed: 0 },
     bridge: new Array<number>(n).fill(-1),
     bridges: [],
   };
@@ -119,8 +126,9 @@ export function buildGrid(stock: Stock, tileAt: (t: IsoTile) => TmpTile | undefi
     }
   }
 
-  const track = (land: LandType) => parseFloat(rules.getSection(land)?.getString('Track') ?? '0') / 100 || 0;
-  for (let i = 0; i < n; i++) if (covered[i]) grid.speed[i] = track(grid.land[i]!);
+  const speedOf = (type: 'Track' | 'Float', land: LandType) => parseFloat(rules.getSection(land)?.getString(type) ?? '0') / 100 || 0;
+  for (let i = 0; i < n; i++) if (covered[i]) [grid.speed[i], grid.float.speed[i]] = [speedOf('Track', grid.land[i]!), speedOf('Float', grid.land[i]!)];
+  [grid.deckSpeed, grid.float.deckSpeed] = [speedOf('Track', 'Road'), speedOf('Float', 'Road')];
 
   // Bridges: 4-connected runs of the same kind.
   for (let start = 0; start < n; start++) {
@@ -148,8 +156,21 @@ export function buildGrid(stock: Stock, tileAt: (t: IsoTile) => TmpTile | undefi
     }
     grid.bridges.push({ kind, cells: cells.sort((a, b) => a - b) });
   }
+  for (const hut of map.structures) {
+    if (hut.x === undefined || hut.y === undefined || !stock.rulesOf(hut.type)?.getBool('BridgeRepairHut')) continue;
+    const distance = (b: Bridge) => Math.min(...b.cells.map((i) => Math.hypot(i % width - hut.x!, Math.floor(i / width) - hut.y!)));
+    const nearest = grid.bridges.reduce<Bridge | undefined>((best, b) => !best || distance(b) < distance(best) ? b : best, undefined);
+    if (nearest) (nearest.huts ??= []).push({ x: hut.x, y: hut.y });
+  }
   return grid;
 }
+
+/**
+ * The grid a naval course races on (#285): `grid` with its `Float=` speeds, so only water is open. Ships sail under a
+ * high bridge (`Float=` Road is 0, so its deck is closed); an intact low bridge is Road, a wall across the water.
+ * Every other array is shared, but a low bridge going down or back up writes only the naval grid's own `speed`.
+ */
+export const navalGrid = <G extends Pick<CellGrid, 'float'>>(grid: G): G => ({ ...grid, ...grid.float });
 
 /** A building's foundation in cells from artmd `Foundation=WxH` (`Custom` uses `Foundation.X/Y`). */
 export function foundation(stock: Stock, type: string): [number, number] {

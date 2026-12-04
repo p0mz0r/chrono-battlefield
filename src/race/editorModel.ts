@@ -1,16 +1,20 @@
 import type { CellGrid } from '../battlefield/grid.js';
-import { drivable, findRoute, STEPS } from '../movement/index.js';
-import { FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './course.js';
+import { drivable, findRoute, spotSpeed, STEPS } from '../movement/index.js';
+import { courseGrid, FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './course.js';
 import type { Race } from './race.js';
 
 /** The editor's working copy: a new course has no finish until the course maker places one. */
 export type CourseDraft = Omit<CourseFile, 'finish'> & { finish?: CourseFile['finish'] };
 
-/** A live inspection of the file the editor will save. The game loader remains the authority for the ideal line. */
-export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, grid: CellGrid): {
+/**
+ * A live inspection of the file the editor will save, against the grid its course type races on (`mapGrid`'s naval grid
+ * on a naval course), so switching the type lists every placed cell that no longer fits. The game loader remains the
+ * authority for the ideal line.
+ */
+export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, mapGrid: CellGrid): {
   errors: string[]; course?: Course; seconds?: number; suggestedBridges: [number, number][];
 } {
-  const errors: string[] = [];
+  const errors: string[] = [], grid = courseGrid(draft, mapGrid);
   if (!draft.finish) errors.push('Place the finish.');
   const file = draft as CourseFile; // `finish` is only read once it is placed
   const valid = (p: [number, number] | undefined) => p && Number.isInteger(p[0]) && Number.isInteger(p[1]) &&
@@ -65,15 +69,14 @@ export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, grid: CellG
     chosen.add(id);
   }
   try {
-    const course = loadCourse(file, bytes, grid);
+    const course = loadCourse(file, bytes, mapGrid);
     const first = file.waypoints[0] ?? file.finish;
     for (const [n, p] of file.startGrid.entries()) if (!findRoute(grid, { ...point(p), deck: false }, point(first))) errors.push(`Start ${n + 1} cannot reach the course.`);
     let seconds = 0;
     for (let n = 1; n < course.line.length; n++) {
       const a = course.line[n - 1]!, b = course.line[n]!;
-      const i = Math.floor(b.y) * grid.width + Math.floor(b.x);
       // Rhino Speed=6, GameSpeedBias=1.6, 30 Hz; add a modest turn allowance.
-      seconds += Math.hypot(b.x - a.x, b.y - a.y) * 256 / (Math.floor(6 * 256 / 100) * 1.6 * 30 * (b.deck ? 1 : grid.speed[i]!)) * 1.15;
+      seconds += Math.hypot(b.x - a.x, b.y - a.y) * 256 / (Math.floor(6 * 256 / 100) * 1.6 * 30 * spotSpeed(grid, { x: Math.floor(b.x), y: Math.floor(b.y), deck: b.deck })) * 1.15;
     }
     errors.push(...factoryErrors(file, grid));
     return { errors, course, seconds, suggestedBridges: crossedBridges(grid, [course.line, ...[...course.forks.values()].map((fork) => fork.line)]) };

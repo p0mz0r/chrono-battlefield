@@ -2,6 +2,7 @@ import { remapped } from '../battlefield/objects.js';
 import { HvaFile, IniFile, Palette, REMAP_INDEX_START, ShpFile, VxlFile, type Vfs } from '../ra2/index.js';
 import { renderTurretToSprites, renderVoxelShadowToSprite, renderVoxelToSprite, renderVoxelToSprites, TILTS, type TurretRender } from '../ra2/render/voxelRender.js';
 import { convertShpToAtlas, type ConvertedSprite } from '../ra2/render/sprite.js';
+import { parseSequenceSection, type SequenceTable } from '../ra2/render/sequence.js';
 import { theaterArtExt } from '../ra2/theater.js';
 
 /** On-screen Rhino hull width in px: the one size knob (ADR 0002). */
@@ -14,6 +15,8 @@ export const KIROV_FOOTPRINT_PX = 140, BOMB_FOOTPRINT_PX = 16;
 export const LEPTONS_PER_VOXEL = 256 / (30 * Math.SQRT2);
 /** On-screen Magnetron hull width in px: bigger than a Rhino, so the big event reads on stream. */
 export const MAGNETRON_FOOTPRINT_PX = 80;
+/** On-screen Destroyer (`dest`) length in px: reduced scale, 2 Rhinos (the owner's pick from Tsunami renders) where true scale is about 2.25. */
+export const SHIP_FOOTPRINT_PX = 2 * RHINO_FOOTPRINT_PX;
 
 export interface RhinoArt {
   /** 32 hull facings, frame i = facing i × 360°/32 clockwise from north (-y); a Rhino's repeat per tilt (`tiltOf`). */
@@ -62,20 +65,28 @@ function prerenderTanks(vfs: Files, theater: string, unit: string, footprintPx: 
 /**
  * The rulesmd `[Colors]` entries tanks race in, one per tank in join order, no two alike (`NeonGreen` is black, 0,0,0).
  * The greys are left out, as they vanish into the hull, and orange, as it reads as the stun tint. Bots fill every race to
- * 8, so the first 8 are in every race; cyan and green come last, as the shield ring and the boost tint come close to them,
- * though those cover the whole tank and the house colour only its panels.
+ * 8, so the first 8 are in every race. Green comes last as it resembles the boost tint, which covers the whole tank;
+ * house colours cover only its panels, while the Iron Curtain shield darkens the whole tank.
  */
 export const HOUSE_COLOURS = ['DarkRed', 'DarkBlue', 'Yellow', 'Purple', 'Magenta', 'NeonGreen', 'Red', 'Purple2', 'DarkSky', 'Green'];
 
 /** A Rhino per house colour, tilting on ramps, in `HOUSE_COLOURS` order, each with its colour's brightest shade as 0xRRGGBB for the labels. */
 export function prerenderRhinos(vfs: Files, theater: string, footprintPx = RHINO_FOOTPRINT_PX): (RhinoArt & { rgb: number })[] {
   const rgbs = houseRgbs(vfs, theater, HOUSE_COLOURS);
-  // The ramp's first index is its brightest shade.
-  return prerenderTanks(vfs, theater, 'htnk', footprintPx, rgbs.map((rgb) => Palette.fromRgb(rgb)), TILTS).map((art, i) => {
-    const rgb = rgbs[i]!;
-    return { ...art, rgb: rgb[REMAP_INDEX_START * 3]! << 16 | rgb[REMAP_INDEX_START * 3 + 1]! << 8 | rgb[REMAP_INDEX_START * 3 + 2]! };
-  });
+  return prerenderTanks(vfs, theater, 'htnk', footprintPx, rgbs.map((rgb) => Palette.fromRgb(rgb)), TILTS).map((art, i) => ({ ...art, rgb: brightest(rgbs[i]!) }));
 }
+
+/** An Allied Destroyer (`dest`, turretless) per house colour, in `HOUSE_COLOURS` order: 32 hull facings and a shadow, flat (ships sail on water). */
+export function prerenderShips(vfs: Files, theater: string, footprintPx = SHIP_FOOTPRINT_PX): { bodies: (ConvertedSprite & { rgb: number })[]; shadow: ConvertedSprite } {
+  const { vxl, hva } = reader(vfs, theater), hull = vxl('dest'), motion = hva('dest');
+  const rgbs = houseRgbs(vfs, theater, HOUSE_COLOURS);
+  const shadow = renderVoxelShadowToSprite('destshadow', hull, motion, { footprintPx });
+  const bodies = renderVoxelToSprites('dest', hull, motion, rgbs.map((rgb) => Palette.fromRgb(rgb)), { footprintPx }).map((body, i) => ({ ...body, rgb: brightest(rgbs[i]!) }));
+  return { bodies, shadow };
+}
+
+/** A house colour's brightest shade, the ramp's first index, as 0xRRGGBB. */
+const brightest = (rgb: Uint8Array) => rgb[REMAP_INDEX_START * 3]! << 16 | rgb[REMAP_INDEX_START * 3 + 1]! << 8 | rgb[REMAP_INDEX_START * 3 + 2]!;
 
 /** The theater's unit palette remapped to each rulesmd `[Colors]` entry named. */
 function houseRgbs(vfs: Files, theater: string, names: readonly string[]) {
@@ -127,4 +138,13 @@ export function desolatorFrame(sinceLand: number, facing: number): number {
 export function prerenderAnim(vfs: Files, name: string, theater?: string): ConvertedSprite {
   const { open, pal } = reader(vfs, theater ?? '');
   return convertShpToAtlas(name, ShpFile.parse(open(`${name}.shp`)), theater ? pal() : Palette.parse(open('anim.pal')));
+}
+
+/** Infantry art and animation runs are read from the same install. */
+export function prerenderBridgeActor(vfs: Files, theater: string, name: 'ivan' | 'engineer'): ConvertedSprite & { sequence: SequenceTable } {
+  const { open } = reader(vfs, theater);
+  const art = IniFile.parse(open('artmd.ini'));
+  const sequence = parseSequenceSection(art, art.getSection(name)?.getString('Sequence') ?? '');
+  if (!sequence?.states.ready || !sequence.states.walk || !sequence.states.fireup) throw new Error(`Missing infantry sequence: ${name}`);
+  return { ...prerenderAnim(vfs, name, theater), sequence };
 }

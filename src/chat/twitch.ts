@@ -50,18 +50,26 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
    * Refunds and deletes the game's retired rewards (#184), then finds the rewards it made before by title. Rewards it
    * didn't make are never listed, so never touched.
    */
-  const ensureRewards = async () => {
-    const mine: { id: string; title: string }[] = (await api('GET', 'channel_points/custom_rewards', { broadcaster_id, only_manageable_rewards: 'true' })) ?? [];
-    for (const { id: reward_id } of mine.filter((reward) => RETIRED_REWARDS.includes(reward.title))) {
-      // Refund first: deleting a reward marks its waiting redemptions fulfilled, and the viewers' points would be lost.
-      const waiting = () => api('GET', 'channel_points/custom_rewards/redemptions', { broadcaster_id, reward_id, status: 'UNFULFILLED', first: '50' });
-      for (let page: { id: string }[]; (page = (await waiting()) ?? []).length;) {
-        await api('PATCH', 'channel_points/custom_rewards/redemptions', [['broadcaster_id', broadcaster_id], ['reward_id', reward_id], ...page.map(({ id }) => ['id', id])], { status: 'CANCELED' });
-      }
-      await api('DELETE', 'channel_points/custom_rewards', { broadcaster_id, id: reward_id });
+  /** Each reward's live cost on Twitch, as last listed or changed. */
+  const costs: Partial<Record<Reward, number>> = {};
+  /** Refunds a reward's waiting redemptions, then deletes it (#184, #284). */
+  const refundAndDelete = async (reward_id: string) => {
+    // Refund first: deleting a reward marks its waiting redemptions fulfilled, and the viewers' points would be lost.
+    const waiting = () => api('GET', 'channel_points/custom_rewards/redemptions', { broadcaster_id, reward_id, status: 'UNFULFILLED', first: '50' });
+    for (let page: { id: string }[]; (page = (await waiting()) ?? []).length;) {
+      await api('PATCH', 'channel_points/custom_rewards/redemptions', [['broadcaster_id', broadcaster_id], ['reward_id', reward_id], ...page.map(({ id }) => ['id', id])], { status: 'CANCELED' });
     }
+    await api('DELETE', 'channel_points/custom_rewards', { broadcaster_id, id: reward_id });
+  };
+  const ensureRewards = async () => {
+    const mine: { id: string; title: string; cost: number }[] = (await api('GET', 'channel_points/custom_rewards', { broadcaster_id, only_manageable_rewards: 'true' })) ?? [];
+    for (const { id } of mine.filter((reward) => RETIRED_REWARDS.includes(reward.title))) await refundAndDelete(id);
     // A stored ID whose reward is gone (deleted on Twitch) is forgotten, so the game asks to make it again.
-    for (const event of Object.keys(REWARDS) as Reward[]) rewards[event] = mine.find((reward) => reward.id === rewards[event] || reward.title === REWARDS[event]!.title)?.id;
+    for (const event of Object.keys(REWARDS) as Reward[]) {
+      const found = mine.find((reward) => reward.id === rewards[event] || reward.title === REWARDS[event]!.title);
+      rewards[event] = found?.id;
+      costs[event] = found?.cost;
+    }
     localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
     listed = true;
   };
@@ -196,9 +204,22 @@ export function connectTwitch(race: Race, { fetch = globalThis.fetch as Fetch, S
     async makeReward(event, cost) {
       const { title, prompt } = REWARDS[event]!;
       // Made hidden, between races: the phase check shows it while a real race runs (#227).
-      rewards[event] = (await api('POST', 'channel_points/custom_rewards', { broadcaster_id }, { title, prompt, cost, is_enabled: false }))[0].id;
+      const [made] = await api('POST', 'channel_points/custom_rewards', { broadcaster_id }, { title, prompt, cost, is_enabled: false });
+      rewards[event] = made.id;
+      costs[event] = made.cost;
       shown[event] = { is_enabled: false, is_paused: false };
       localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
+    },
+    async deleteReward(event) {
+      await refundAndDelete(rewards[event]!);
+      delete rewards[event];
+      delete costs[event];
+      delete shown[event];
+      localStorage.setItem(REWARDS_KEY, JSON.stringify(rewards));
+    },
+    rewardCosts: () => Object.fromEntries((Object.keys(REWARDS) as Reward[]).filter((event) => rewards[event] && costs[event] !== undefined).map((event) => [event, costs[event]])),
+    async setRewardCost(event, cost) {
+      costs[event] = (await api('PATCH', 'channel_points/custom_rewards', { broadcaster_id, id: rewards[event]! }, { cost }))[0].cost;
     },
   };
 }

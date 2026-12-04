@@ -1,12 +1,13 @@
 import { cachedImport, importStore, type Store } from './install/cache.js';
 import { AudioBank, decodeWav, IniFile } from './ra2/index.js';
 import { locateNested, readNested, type ReadFile } from './ra2/mount.js';
+import { BRIDGE_ACTOR } from './race/bridge.js';
 import { NUKE_FALL } from './race/race.js';
 
 // Stock sound events. The Rhino ready sample is a voice, not an EVA announcement. A cue of several events plays one
 // random sample of all theirs.
 const EVENTS = {
-  ready: 'GenSovVehicleSelect', cannon: 'RhinoTankAttack', hit: 'Explosion06',
+  bridgeTick: 'CrazyIvanBombTick', ready: 'GenSovVehicleSelect', cannon: 'RhinoTankAttack', hit: 'Explosion06',
   v3Launch: 'V3Attack', v3Impact: 'Explosion12',
   missileLaunch: 'DreadnoughtAttack', missileImpact: 'Explosion06',
   teslaCharge: 'TeslaCoilPowerUp', teslaStrike: 'TeslaTankAttack',
@@ -16,9 +17,13 @@ const EVENTS = {
   desolatorVoice: ['DesolatorSelect', 'DesolatorAttackCommand', 'DesolatorMove'], desolatorDeploy: 'DesolatorDeploy',
   droneOut: 'TerrorDroneMove', droneLatch: 'TerrorDroneAttack',
   magnetronVoice: ['MagnetronSelect', 'MagnetronAttackCommand'], magnetronBeam: 'MagnetronAttack',
+  // The Allied Destroyer's own (rulesmd [DEST] VoiceSelect, its 155mm Report), played in place of the Rhino's on a naval course.
+  shipReady: 'GenAllWaterSelect', shipCannon: 'DestroyerAttack',
 } as const;
+/** A naval course plays a ship's cue in place of each Rhino cue named here. */
+export const SHIP_CUES: Record<string, Cue> = { ready: 'shipReady', cannon: 'shipCannon' };
 /** Seconds a cue is cut at: the siren stops as the nuke lands (race NUKE_FALL). */
-const CUTS: Partial<Record<Cue, number>> = { nukeSiren: NUKE_FALL };
+const CUTS: Partial<Record<Cue, number>> = { nukeSiren: NUKE_FALL, bridgeTick: BRIDGE_ACTOR.fuse };
 
 const EVA_EVENTS = {
   nukeDetected: 'EVA_NuclearSiloDetected', nukeReady: 'EVA_NuclearMissileReady', nukeLaunch: 'EVA_NuclearMissileLaunched',
@@ -156,6 +161,7 @@ export async function loadSounds(read: ReadFile, store: Store = importStore): Pr
       source.connect(gain).connect(master);
       active.set(cue, (active.get(cue) ?? 0) + 1);
       source.onended = () => active.set(cue, (active.get(cue) ?? 1) - 1);
+      if (cue === 'bridgeTick') source.loop = true;
       source.start();
       if (CUTS[cue]) source.stop(now + CUTS[cue]);
       void context.resume();

@@ -43,13 +43,14 @@ export interface Cooldown { used?: Personal; reward?: Reward; left: number; tota
 export type Rail =
   | { state: 'none' }
   | { state: 'between' }
-  | { state: 'join'; countdown: number; field: number; max: number; shared: boolean; join: boolean; failure?: string }
+  | { state: 'join'; countdown: number; field: number; max: number; shared: boolean; join: boolean; failure?: string; naval?: true }
   /**
-   * `me`: the viewer's own tank; `ownTank`: Shield and V3 for it; `randomTank`: Boost, Missile, Tesla; `nuke`: while armed;
+   * `me`: the viewer's own tank; `ownTank`: Shield, V3 and Boost for it; `randomTank`: Missile, Tesla, plus Boost without a tank still racing; `nuke`: while armed;
    * `cooldown`: the ring the personal tiles fold into; `back`: the ring has just closed, so the tiles flash as they return;
-   * `magnetron`: the free Magnetron, folding into the ring too; `bits`: the big events for Bits.
+   * `magnetron`: the free Magnetron, folding into the ring too; `bits`: the big events for Bits. `naval` (join and race states): a
+   * naval course, so the words say "ship" where they would say "tank".
    */
-  | { state: 'race'; field: number; me?: Snapshot['racers'][number]; shared: boolean; ownTank: Action[]; randomTank: Action[]; nuke: boolean; failure?: string; cooldown?: Cooldown; back: boolean; magnetron: boolean; bits: CheerEvent[] };
+  | { state: 'race'; field: number; me?: Snapshot['racers'][number]; shared: boolean; ownTank: Action[]; randomTank: Action[]; nuke: boolean; failure?: string; cooldown?: Cooldown; back: boolean; magnetron: boolean; bits: CheerEvent[]; naval?: true };
 
 /** Why `reply`'s press failed, as the rail words it ("Tesla failed: cooldown 12 s"), while it still shows. */
 function failure(reply: Reply | undefined, now: number) {
@@ -80,7 +81,7 @@ function cooldownRun(reply: PersonalReply | undefined, since: number, now: numbe
   return total ? { used: result.ok ? action : undefined, ...isReward(action) && { reward: action }, left: reply.at + total - now, total } : undefined;
 }
 
-const OWN_TANK: Personal[] = ['shield', 'v3'], RANDOM_TANK: Personal[] = ['boost', 'missile', 'tesla'];
+const OWN_TANK: Personal[] = ['shield', 'v3', 'boost'], RANDOM_TANK: Personal[] = ['boost', 'missile', 'tesla'];
 /** Whether `reply` answers a personal tile: the cooldown ring's only source. */
 export const isPersonal = (reply: Reply): reply is PersonalReply => [...OWN_TANK, ...RANDOM_TANK, 'magnetron'].includes(reply.action);
 /** The Bits catalog (#191), cheapest first: one SKU per big event, named as the event. The Nuke is never sold. */
@@ -96,10 +97,10 @@ export const BITS = (Object.keys(CHEER_PRICES) as CheerEvent[]).sort((a, b) => C
 export function rail(heard: Heard | undefined, viewer: string | null, reply: Reply | undefined, now: number, personal?: PersonalReply, bitsEnabled = false): Rail {
   const s = heard?.snapshot;
   if (!s?.show || now - heard!.at >= SILENCE) return { state: 'none' };
-  const me = viewer === null ? undefined : s.racers.find((r) => r.id === viewer), shared = viewer !== null;
+  const me = viewer === null ? undefined : s.racers.find((r) => r.id === viewer), shared = viewer !== null, naval = s.naval ? { naval: true as const } : {};
   switch (s.phase) {
     case 'idle': case 'results': case 'cancelled': return { state: 'between' };
-    case 'join': return { state: 'join', countdown: s.countdown, field: s.field, max: MAX_TANKS, shared, join: !me, failure: failure(reply, now) };
+    case 'join': return { state: 'join', countdown: s.countdown, field: s.field, max: MAX_TANKS, shared, join: !me, failure: failure(reply, now), ...naval };
   }
   // Interactions only work once racing (`chat()` ignores them before); the place shows from the countdown.
   const run = s.phase === 'racing' ? cooldownRun(personal, heard!.since, now) : undefined;
@@ -107,9 +108,9 @@ export function rail(heard: Heard | undefined, viewer: string | null, reply: Rep
   const held = (a: Action) => !!cooldown && (!cooldown.reward || cooldown.reward === a);
   const on = (a: Action) => s.phase === 'racing' && s.interactions.includes(a) && !held(a);
   return { state: 'race', field: s.field, me, shared, ownTank: me && !me.finished ? OWN_TANK.filter(on) : [],
-    randomTank: RANDOM_TANK.filter(on), nuke: s.phase === 'racing' && s.armed, failure: failure(reply, now),
+    randomTank: RANDOM_TANK.filter((a) => on(a) && !(me && !me.finished && a === 'boost')), nuke: s.phase === 'racing' && s.armed, failure: failure(reply, now),
     magnetron: !held('magnetron') && s.phase === 'racing' && s.paid.includes('magnetron'),
     // Bits never wait for the cooldown (#187).
     bits: bitsEnabled && s.phase === 'racing' ? BITS.filter((e) => s.paid.includes(e)) : [],
-    ...cooldown && { cooldown }, back: !!run && run.left <= 0 && -run.left < FLASH };
+    ...cooldown && { cooldown }, ...naval, back: !!run && run.left <= 0 && -run.left < FLASH };
 }

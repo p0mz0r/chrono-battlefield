@@ -234,4 +234,17 @@ describe('Streamer.bot chat source', () => {
     vi.advanceTimersByTime(1000);
     expect(last().actions()).toEqual([]);
   });
+
+  it("sends a cost change to the settle action by the reward's title, and remembers it, since Streamer.bot can't say", async () => {
+    expect(source.rewardCosts!(), 'unknown until set from the game').toEqual({});
+    await source.setRewardCost!('tesla', 300);
+    expect(last().sent.at(-1)).toEqual({ request: 'DoAction', id: 'rhino-cost-tesla', action: { name: 'Rhino Race settle' }, args: { reward: 'Tesla', outcome: 'cost', cost: 300 } });
+    source.close();
+    source = connectStreamerBot(race, { Socket: FakeSocket });
+    expect(source.rewardCosts!(), 'remembered across a reload').toEqual({ tesla: 300 });
+    // Not connected: nothing goes out, setup says so, and the cost it remembers stays.
+    await expect(source.setRewardCost!('tesla', 400)).rejects.toThrow();
+    expect(last().actions()).toEqual([]);
+    expect(source.rewardCosts!()).toEqual({ tesla: 300 });
+  });
 });

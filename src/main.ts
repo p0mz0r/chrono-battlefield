@@ -9,13 +9,15 @@ import { connectGameLink } from './chat/gameLink.js';
 import { twitchSession } from './chat/twitchLogin.js';
 import { floorLevel, LEPTONS_PER_CELL, spotLevel, STEPS, tankCell, TICK_HZ, type Cell, type Spot } from './movement/index.js';
 import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load.js';
-import { desolatorFrame } from './assets/rhino.js';
-import { loadSounds } from './audio.js';
+import { BRIDGE_ACTOR } from './race/bridge.js';
+import { sequenceFrame } from './ra2/render/sequence.js';
+import { desolatorFrame, SHIP_FOOTPRINT_PX } from './assets/rhino.js';
+import { loadSounds, SHIP_CUES } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
-import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
+import { bridgeLabels, mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
 import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
 import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
@@ -148,7 +150,7 @@ async function main() {
   } : readInstall;
   progress('Loading the battlefield…');
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, ships, shipShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, ivan, engineer, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -217,8 +219,8 @@ async function main() {
   // shadows the silhouette's depth test, and a deck layer, if either shows on stream.
   const shadows = new Container();
   world.addChild(shadows, targetRing, things);
-  const bridgeEffects = course.file.bridges.map(([x, y]) => {
-    const id = grid.bridge[y * grid.width + x]!, bridge = grid.bridges[id]!;
+  const bridgeEffects = bridgeLabels(course.file.bridges, battlefield, toScreen).map(({ id, text, x, y }) => {
+    const bridge = grid.bridges[id]!;
     const flash = new Graphics();
     for (const i of bridge.cells) {
       const cx = i % grid.width, cy = (i - cx) / grid.width;
@@ -228,7 +230,10 @@ async function main() {
     }
     flash.visible = false;
     world.addChild(flash);
-    return { id, flash, destroyed: !!bridge.destroyed, changedAt: -Infinity };
+    const label = new Text({ text, style: { fill: 0xff9a2e, fontSize: 20, fontWeight: '800', fontFamily: 'Segoe UI, sans-serif', stroke: { color: 0x080b10, width: 5 } } });
+    label.anchor.set(0, 0.5);
+    world.addChild(label);
+    return { id, flash, label, x, y, destroyed: !!bridge.destroyed, changedAt: -Infinity };
   });
   // Interaction art over the battlefield: rockets, Tesla tanks, their effects.
   // ponytail: drawn above every object, not depth-sorted; #45 does proper sorting.
@@ -266,6 +271,8 @@ async function main() {
   const frameOf = (dx: number, dy: number) => (Math.round((Math.atan2(dx, -dy) / (2 * Math.PI)) * 32) + 40) % 32;
   let fxUsed = 0;
   const droneSprites: Sprite[] = [];
+  const bridgeActors: Sprite[] = [];
+  const [ivanTex, engineerTex] = await Promise.all([animTextures(ivan), animTextures(engineer)]);
   const put = (tex: Texture, x: number, y: number) => {
     const sprite = (fx.children[fxUsed++] as Sprite | undefined) ?? fx.addChild(new Sprite());
     sprite.anchor.set(0.5);
@@ -330,9 +337,15 @@ async function main() {
   // The Rhinos: one view per racer once its tank is on the start grid, labelled with its name.
   // One Rhino per house colour; a racer drives the one its join order gave it.
   const rhinoTex = await Promise.all(rhinos.map(async (t) => ({ body: await frameTextures(t.body), turret: await frameTextures(t.turret) })));
+  // On a naval course each racer sails an Allied Destroyer instead: hull only, flat on the water, with a wake. The editor's
+  // trial race can switch course type, so each frame picks the look of the race's course.
+  const shipTex = await Promise.all(ships.map((s) => frameTextures(s)));
   // The shadow's origin goes on the hull's, which is about the hull frame's centre.
-  const shadowTex = await frameTextures(rhinoShadow), hull = rhinos[0]!.body;
-  const shadowAt = { x: hull.origin![0] - hull.spriteWidth / 2, y: hull.origin![1] - hull.spriteHeight / 2 };
+  const look = async (hull: CachedSprite, shadow: CachedSprite, body: (r: Racer) => Texture[]) => ({ body, shadowTex: await frameTextures(shadow),
+    shadowAnchor: [shadow.origin![0] / shadow.spriteWidth, shadow.origin![1] / shadow.spriteHeight] as const,
+    shadowAt: { x: hull.origin![0] - hull.spriteWidth / 2, y: hull.origin![1] - hull.spriteHeight / 2 } });
+  const looks = { land: await look(rhinos[0]!.body, rhinoShadow, (r) => rhinoTex[r.colour]!.body), naval: await look(ships[0]!, shipShadow, (r) => shipTex[r.colour]!) };
+  let naval = false, { body: hullTex, shadowTex, shadowAnchor, shadowAt } = looks.land;
   const colourOf = (r: Racer) => rhinos[r.colour]!.rgb;
   // Labels sit on their own layer over everything, at a constant screen size: number chips zoomed out, names zoomed in.
   const tags = new Container();
@@ -344,8 +357,7 @@ async function main() {
       const body = new Sprite(rhinoTex[0]!.body[0]), turret = new Sprite(rhinoTex[0]!.turret[0]);
       body.anchor.set(0.5);
       turret.anchor.set(0.5);
-      const shadow = new Sprite(shadowTex[0]);
-      shadow.anchor.set(rhinoShadow.origin![0] / rhinoShadow.spriteWidth, rhinoShadow.origin![1] / rhinoShadow.spriteHeight);
+      const shadow = new Sprite();
       shadows.addChild(shadow);
       const label = new Text({ text: r.name, style: { fill: readable(colourOf(r)), fontSize: 20, fontWeight: '700', fontFamily: 'Segoe UI, sans-serif', stroke: { color: 0x000000, width: 4 } } });
       label.anchor.set(0.5, 1);
@@ -399,7 +411,9 @@ async function main() {
       for (const [r, v] of views) v.prev = { x: r.tank!.x, y: r.tank!.y };
       tickRace(race);
     }
-    for (const cue of race.sounds.splice(0)) sounds.play(cue);
+    naval = race.course.file.type === 'naval';
+    ({ body: hullTex, shadowTex, shadowAnchor, shadowAt } = naval ? looks.naval : looks.land);
+    for (const cue of race.sounds.splice(0)) sounds.play(naval ? SHIP_CUES[cue] ?? cue : cue);
     for (const [r, v] of views) if (!race.racers.includes(r)) { // a new race
       v.view.destroy({ children: true });
       v.tag.destroy({ children: true });
@@ -457,18 +471,22 @@ async function main() {
       // The prerender's frame 0 looks along -x (screen up-left); movement facing 0 is -y (up-right).
       const f = (Math.round(tank.facing / 2048) + 8) % 32;
       // ponytail: snaps to the new tilt; RA2 blends over 3 frames, cross-fade two sprites if the snap shows on stream.
-      const tilt = tankTilt(fx, fy, on), tex = rhinoTex[r.colour]!, frame = tilt * FACING_COUNT + f;
-      body.texture = tex.body[frame]!;
-      turret.texture = tex.turret[frame]!;
+      const tilt = naval ? 0 : tankTilt(fx, fy, on), frame = tilt * FACING_COUNT + f;
+      body.texture = hullTex(r)[frame]!;
+      turret.visible = !naval;
+      if (!naval) turret.texture = rhinoTex[r.colour]!.turret[frame]!;
       shadow.texture = shadowTex[frame]!;
+      shadow.anchor.set(...shadowAnchor);
       const stunned = r.stunUntil > race.frame, shielded = r.shieldUntil > race.frame, boosted = r.boostUntil > race.frame;
-      body.tint = turret.tint = stunned ? 0xff6030 : boosted ? 0x60ff60 : 0xffffff;
+      body.tint = turret.tint = shielded ? 0x404040 : stunned ? 0xff6030 : boosted ? 0x60ff60 : 0xffffff;
       fire.visible = stunned; // burning until the stun ends
       if (stunned) fire.texture = fireTex[Math.floor((race.frame + a) * ANIM_FPS / TICK_HZ) % fireTex.length]!;
       effects.clear();
-      if (shielded) effects.circle(0, -5, 22).stroke({ color: 0x50caff, width: 2, alpha: 0.9 });
       if (r.immunityUntil > race.frame && !stunned) effects.circle(0, -5, 25).stroke({ color: 0xffc030, width: 1, alpha: 0.8 });
       if (r.protectedUntil > race.frame) effects.circle(0, -5, 28).stroke({ color: 0xff55ff, width: 1, alpha: 0.7 });
+      // A ship's wake: a white ring on the water round its hull, brighter the faster it sails (our own, not the stock WAKE1).
+      const sailed = Math.hypot(tank.x - prev.x, tank.y - prev.y) / LEPTONS_PER_CELL * TICK_HZ;
+      if (naval && sailed > 0.05) effects.ellipse(0, 0, SHIP_FOOTPRINT_PX * 0.6, SHIP_FOOTPRINT_PX * 0.3).stroke({ color: 0xffffff, width: 3, alpha: Math.min(0.8, sailed / 4) });
       const lvl = tankLevel(fx, fy, on), p = toScreen(fx, fy, lvl);
       // Dust kicked up where the throw has been, under the hull, settling as it slows.
       for (let k = 2; thrown < 1 && k <= 5; k++) {
@@ -496,6 +514,9 @@ async function main() {
       tag.scale.set(1 / world.scale.x);
     }
     for (const effect of bridgeEffects) {
+      effect.label.visible = !edit;
+      effect.label.scale.set(1 / world.scale.x);
+      effect.label.position.set(effect.x + 16 / world.scale.x, effect.y);
       const destroyed = !!grid.bridges[effect.id]!.destroyed;
       if (destroyed !== effect.destroyed) {
         effect.destroyed = destroyed;
@@ -583,6 +604,26 @@ async function main() {
       missiles.ellipse(p.x, p.y, 10, 5).fill({ color: 0x000000, alpha: 0.3 * d.alpha });
       put(desolatorTex[desolatorFrame((now - d.lands) / TICK_HZ, d.facing)]!, p.x, p.y).alpha = d.alpha;
     }
+    race.bridgeActions.forEach((action, i) => {
+      const age = Math.max(0, (now - action.at) / TICK_HZ), progress = action.repair ? Math.min(1, age / BRIDGE_ACTOR.repair) : 0;
+      const x = action.spawn.x + (action.target.x - action.spawn.x) * progress + 0.5;
+      const y = action.spawn.y + (action.target.y - action.spawn.y) * progress + 0.5;
+      const startLevel = level(Math.floor(action.spawn.x), Math.floor(action.spawn.y));
+      const endLevel = grid.level[action.target.y * grid.width + action.target.x]! + (action.target.deck ? 4 : 0);
+      const p = toScreen(x, y, startLevel + (endLevel - startLevel) * progress);
+      const from = ground(action.spawn.x, action.spawn.y), to = ground(action.target.x, action.target.y);
+      const facing = (8 - Math.round(Math.atan2(to.x - from.x, from.y - to.y) / (Math.PI / 4)) % 8) % 8;
+      const art = action.repair ? engineer : ivan, textures = action.repair ? engineerTex : ivanTex;
+      const walking = action.repair, planting = !walking && age < BRIDGE_ACTOR.plant;
+      const state = art.sequence.states[walking ? 'walk' : planting ? 'fireup' : 'ready']!;
+      const step = walking ? Math.floor(age * ANIM_FPS) : planting ? Math.floor(age * state.count / BRIDGE_ACTOR.plant) : 0;
+      const actor = bridgeActors[i] ??= things.addChild(Object.assign(new Sprite(), { anchor: 0.5 }));
+      actor.texture = textures[sequenceFrame(state, facing, step)]!;
+      actor.position.set(p.x, p.y);
+      actor.visible = true;
+      actor.zIndex = (x + y) * 15 + (action.target.deck ? 60 * progress : 0);
+    });
+    for (let i = race.bridgeActions.length; i < bridgeActors.length; i++) bridgeActors[i]!.visible = false;
     drawFactories(editorFactories ?? race.course.factories);
     // Terror drones scuttle to their tanks, walking their SHP's 6 frames a facing; `dron.shp`'s facings run anticlockwise on screen from straight up.
     // They sort among the bridges as tanks do, so one on a deck draws on it and one on the road below draws under it (#250).
@@ -718,7 +759,7 @@ async function main() {
       watchGameLink(gameLink.status);
     }
     if (chatLink) {
-      watchChat(chatLink.online);
+      watchChat(chatLink);
       offerRewards(chatLink, () => ['idle', 'results', 'cancelled'].includes(race.phase));
     }
     if (import.meta.env.DEV) (await import('./race/devPanel.js')).mountDevPanel(race, params, !chatLink);

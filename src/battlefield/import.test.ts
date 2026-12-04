@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { describeInstall, readFromDir } from '../../test/install.js';
 import { MixFile } from '../ra2/index.js';
 import { importBattlefield } from './import.js';
-import { findRoute, stepTo } from '../movement/index.js';
+import { drivable, findRoute, stepTo } from '../movement/index.js';
+import { navalGrid } from './grid.js';
 
 describeInstall('importBattlefield on the install', () => {
   it.each([['amazon.mmx', 'TEMPERATE'], ['Arena.mmx', 'URBAN'], ['Break.mmx', 'SNOW'], ['HighExpR.yro', 'DESERT'], ['IrvineCa.yro', 'NEWURBAN'], ['MoonPatr.yro', 'LUNAR']])('imports every art layer of %s', async (path, theater) => {
@@ -17,6 +18,11 @@ describeInstall('importBattlefield on the install', () => {
     const { grid } = battlefield;
     // Hills has one wooden high bridge (BRIDGEB1/2, overlay 237/238 by [OverlayTypes] position).
     expect(grid.bridges.map((b) => b.kind)).toContain('high');
+    expect(grid.bridges.map((b) => b.huts)).toEqual([
+      [{ x: 68, y: 74 }, { x: 62, y: 64 }],
+      [{ x: 100, y: 78 }, { x: 73, y: 73 }],
+      [{ x: 110, y: 83 }, { x: 106, y: 74 }],
+    ]);
     const deck = grid.bridges.find((b) => b.kind === 'high')!.cells[0]!;
     expect(grid.deck[deck]).toBe(grid.level[deck]! + 4);
     expect(grid.blocked.some(Boolean)).toBe(true);
@@ -90,4 +96,29 @@ describe('importBattlefield', () => {
     const read = async () => new TextEncoder().encode('[Map]\nTheater=MARS\n');
     await expect(importBattlefield(read, 'mars.map')).rejects.toThrow(/Unknown theater: MARS/);
   });
+});
+
+describeInstall('the naval grid on the install (#285)', () => {
+  it('opens only water on Tsunami: beach and every land type are closed', async () => {
+    const { grid } = await importBattlefield(readFromDir, 'Tsunami.mmx'), naval = navalGrid(grid);
+    const open = new Set<string>(), closed = new Set<string>();
+    grid.land.forEach((land, i) => (drivable(naval, i % grid.width, Math.floor(i / grid.width)) ? open : closed).add(land));
+    expect([...open]).toEqual(['Water']);
+    for (const land of ['Beach', 'Clear', 'Rough', 'Road', 'Tiberium']) expect(closed).toContain(land);
+  }, 30_000);
+
+  it('lets a ship sail under a high bridge on Bay of Pigs but never onto its deck, and walls off the water at an intact low bridge on Oceanside', async () => {
+    const bay = navalGrid((await importBattlefield(readFromDir, 'BayOPigs.mmx')).grid);
+    // The western bridge's deck runs along y over x 111-113; the ship crosses it along x, on the water.
+    let at = { x: 108, y: 143, deck: false };
+    const route = findRoute(bay, at, { x: 116, y: 143 })!;
+    expect(route).toHaveLength(8);
+    for (const face of route) { at = stepTo(bay, at, face)!; expect(at.deck).toBe(false); }
+    expect(stepTo(bay, { x: 112, y: 143, deck: true }, 4)).toBeUndefined();
+
+    const ocean = (await importBattlefield(readFromDir, 'Oceansid.mmx')).grid, naval = navalGrid(ocean);
+    const low = ocean.bridges.filter((b) => b.kind === 'low');
+    expect(low.length).toBe(7);
+    for (const b of low) for (const i of b.cells) expect(drivable(naval, i % ocean.width, Math.floor(i / ocean.width))).toBe(false);
+  }, 60_000);
 });
