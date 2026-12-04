@@ -337,7 +337,7 @@ async function main() {
   // The Rhinos: one view per racer once its tank is on the start grid, labelled with its name.
   // One Rhino per house colour; a racer drives the one its join order gave it.
   const rhinoTex = await Promise.all(rhinos.map(async (t) => ({ body: await frameTextures(t.body), turret: await frameTextures(t.turret) })));
-  // On a naval course each racer sails an Allied Destroyer instead: hull only, flat on the water, with a wake. The editor's
+  // On a naval course each racer sails an Allied Destroyer instead: hull only, flat on the water. The editor's
   // trial race can switch course type, so each frame picks the look of the race's course.
   const shipTex = await Promise.all(ships.map((s) => frameTextures(s)));
   // The shadow's origin goes on the hull's, which is about the hull frame's centre.
@@ -484,9 +484,6 @@ async function main() {
       effects.clear();
       if (r.immunityUntil > race.frame && !stunned) effects.circle(0, -5, 25).stroke({ color: 0xffc030, width: 1, alpha: 0.8 });
       if (r.protectedUntil > race.frame) effects.circle(0, -5, 28).stroke({ color: 0xff55ff, width: 1, alpha: 0.7 });
-      // A ship's wake: a white ring on the water round its hull, brighter the faster it sails (our own, not the stock WAKE1).
-      const sailed = Math.hypot(tank.x - prev.x, tank.y - prev.y) / LEPTONS_PER_CELL * TICK_HZ;
-      if (naval && sailed > 0.05) effects.ellipse(0, 0, SHIP_FOOTPRINT_PX * 0.6, SHIP_FOOTPRINT_PX * 0.3).stroke({ color: 0xffffff, width: 3, alpha: Math.min(0.8, sailed / 4) });
       const lvl = tankLevel(fx, fy, on), p = toScreen(fx, fy, lvl);
       // Dust kicked up where the throw has been, under the hull, settling as it slows.
       for (let k = 2; thrown < 1 && k <= 5; k++) {
