@@ -129,12 +129,16 @@ dialog.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" a
   #setup .other-extension:not([hidden]) { display: block; margin-top: 4px; }
   #setup .checklist { margin-top: 14px; }
   #setup .checklist a { color: var(--cyan); }
+  #setup .reward-row { display: grid; grid-template-columns: 8em 1fr 8em auto auto; align-items: center; gap: 6px 8px; margin-bottom: 6px; }
+  #setup .reward-row .report { grid-column: 1 / -1; margin: 0; }
+  #setup .reward-row .state { color: var(--dim); }
+  #setup .reward-box h3 { margin: 16px 0 4px; }
 </style>`;
 const $ = <T extends HTMLElement>(sel: string) => dialog.querySelector<T>(sel)!;
 const pathInput = $<HTMLInputElement>('input[name=path]');
 const chatInputs = [...dialog.querySelectorAll<HTMLInputElement>('input[name=chat]')];
 const CHAT_KEY = 'rhino-chat-source', DONE_KEY = 'rhino-setup-done';
-let chatOnline: (() => boolean | undefined) | undefined, linkStatus: (() => LinkStatus) | undefined, installFound = false, painting: ReturnType<typeof setInterval> | undefined;
+let chatLink: ChatSource | undefined, linkStatus: (() => LinkStatus) | undefined, installFound = false, painting: ReturnType<typeof setInterval> | undefined;
 let step: Step = 'install';
 let lent: RaceForms | undefined;
 
@@ -157,8 +161,8 @@ export const extensionOn = () => localStorage.getItem(EXTENSION_KEY) === 'on';
 /** Whether setup has shown the Twitch extension's step, so it never opens by itself on it again. */
 export const extensionSeen = () => localStorage.getItem(EXTENSION_SEEN_KEY) === '1';
 
-/** The chat source's connection, for setup's status: `online` as `ChatSource.online`. */
-export const watchChat = (online: () => boolean | undefined) => { chatOnline = online; };
+/** The chat source, for setup's status and its channel-point rewards section. */
+export const watchChat = (source: ChatSource) => { chatLink = source; };
 
 /** The game link's state, for the Game link chip; only set while the extension is switched on and logged in. */
 export const watchGameLink = (status: () => LinkStatus) => { linkStatus = status; };
@@ -179,9 +183,9 @@ function reloadIntoSetup() {
 const chip = (sel: string, text: string, state: '' | 'ok' | 'bad' = '') => Object.assign($(sel), { textContent: text, className: `chip ${sel.slice(1)} ${state}` });
 
 function paintChat() {
-  const online = chatOnline?.();
+  const online = chatLink?.online();
   if (!chatSource()) chip('.chat-chip', '');
-  else if (!chatOnline) chip('.chat-chip', installFound ? 'Connecting…' : 'Waits for the install');
+  else if (!chatLink) chip('.chat-chip', installFound ? 'Connecting…' : 'Waits for the install');
   else chip('.chat-chip', online === undefined ? 'Connecting…' : online ? 'Connected' : 'Offline', online === undefined ? '' : online ? 'ok' : 'bad');
   const link = linkStatus?.();
   if (!link) chip('.link-chip', '');
@@ -190,6 +194,7 @@ function paintChat() {
   else chip('.link-chip', 'Game link: Connecting…');
   $<HTMLButtonElement>('.next').disabled = !canLeave(step, { installFound, chatOnline: online, twitchLogin: twitchLogin() ?? '' });
   $<HTMLButtonElement>('.trial').disabled = !lent;
+  paintRewards();
 }
 
 /** Shows `step` alone, with the step list (earlier steps reachable, every step once setup was finished) and its buttons. */
@@ -207,10 +212,12 @@ function render() {
     return item;
   }));
   if (lent && (step === 'courses' || step === 'race')) $(`[data-step=${step}] .slot`).append(lent[step]);
+  if (step === 'twitch' || step === 'streamerbot') $(`[data-step=${step}]`).append(rewardBox);
   $<HTMLButtonElement>('.back').disabled = at === 0;
   $('.next').hidden = step === 'trial';
   $('.finish').hidden = $('.trial').hidden = step !== 'trial';
   if (step === 'extension') { localStorage.setItem(EXTENSION_SEEN_KEY, '1'); startCheck(); } else stopCheck();
+  paintedRewards = undefined;
   paintChat();
 }
 
@@ -340,6 +347,82 @@ for (const button of dialog.querySelectorAll('.twitch-logout')) button.addEventL
   reloadIntoSetup(); // stops Twitch-direct chat, which still holds the login
 });
 
+/** Rewards Twitch refused to create this start, for the title of a reward the game didn't make (#284). */
+const refused = new Set<Reward>();
+/** Whether the operator put the new-reward popup off until the next start; a delete in setup asks again. */
+let rewardsLater = false;
+/** How each reward's last change went, shown until the next one: `bad` when it failed. */
+const rewardNotes: Partial<Record<Reward, { text: string; bad: boolean }>> = {};
+const refusal = (event: Reward, err: unknown, what: 'create' | 'change' | 'delete') => {
+  const { title } = REWARDS[event]!;
+  if (!(err instanceof HelixError)) return chatSource() === 'twitch' ? `Couldn't reach Twitch (${(err as Error).message ?? err}). Try again.` : String((err as Error).message ?? err);
+  return what === 'create' && err.status === 400
+    ? `Twitch refused it: the channel may already have a reward titled ${title} that the game didn't make. Delete or rename it on Twitch, then try again.`
+    : `Twitch refused to ${what} it (${err.status}). Try again.`;
+};
+/** The Channel-point rewards section (#284), in the chat source's step: each reward's state and cost, which can be edited. */
+const rewardBox = document.createElement('div');
+rewardBox.className = 'reward-box';
+/** What the section last painted, so the 1 s repaint leaves a cost being typed alone unless something changed. */
+let paintedRewards: string | undefined;
+function paintRewards() {
+  const source = chatLink, twitch = chatSource() === 'twitch';
+  const missing = source?.missingRewards?.(), costs = source?.rewardCosts?.() ?? {};
+  const key = JSON.stringify([!!source?.rewardCosts, missing, costs, [...refused], rewardNotes]);
+  if (key === paintedRewards) return;
+  paintedRewards = key;
+  if (!rewards.length || !source?.rewardCosts) return rewardBox.replaceChildren();
+  rewardBox.innerHTML = `<h3>Channel-point rewards</h3>
+    <p class="hint">${twitch ? 'Only the cost can be changed; the game sets the rest and shows them only while a race runs.'
+      : `Only the cost can be changed, and only with the ${SETTLE_ACTION} action imported above. Streamer.bot doesn't tell the game the cost, so this shows the one last set here.`}</p>
+    <div class="reward-rows"></div>`;
+  const rows = rewardBox.querySelector('.reward-rows')!;
+  for (const event of Object.keys(REWARDS) as Reward[]) {
+    const { title, cost: offered } = REWARDS[event]!, made = missing !== undefined && !missing.includes(event), known = costs[event];
+    const row = document.createElement('div');
+    row.className = 'reward-row';
+    const state = !twitch ? '' : missing === undefined ? 'Asking Twitch…' : made ? 'Created' : refused.has(event) ? 'Blocked: Twitch refused it' : 'Not created yet';
+    row.innerHTML = `<b></b><span class="state">${state}</span>
+      <input type="number" name="cost" min="1" max="1000000000" step="1" required aria-label="Cost">
+      <button type="button" class="set"></button>${twitch && made ? '<button type="button" class="delete">Delete</button>' : ''}
+      <p class="report bad" hidden></p>`;
+    row.querySelector('b')!.textContent = title;
+    const price = row.querySelector<HTMLInputElement>('input')!, set = row.querySelector<HTMLButtonElement>('.set')!, noteLine = row.querySelector<HTMLElement>('.report')!;
+    const create = twitch && !made;
+    price.value = known === undefined ? (create ? String(offered) : '') : String(known);
+    if (!twitch && known === undefined) price.placeholder = 'Unknown';
+    price.disabled = set.disabled = twitch && missing === undefined;
+    set.textContent = create ? 'Create' : twitch ? 'Save cost' : 'Send cost';
+    const note = rewardNotes[event];
+    if (note) Object.assign(noteLine, { hidden: false, textContent: note.text, className: note.bad ? 'report bad' : 'report' });
+    const act = async (what: 'create' | 'change' | 'delete', run: () => Promise<void>, done = '') => {
+      for (const button of row.querySelectorAll('button')) button.disabled = true;
+      try {
+        await run();
+        if (done) rewardNotes[event] = { text: done, bad: false };
+        else delete rewardNotes[event];
+      } catch (err) {
+        if (what === 'create' && err instanceof HelixError && err.status === 400) refused.add(event);
+        // Repainted from what the source knows, so the field never keeps a cost Twitch didn't take.
+        rewardNotes[event] = { text: refusal(event, err, what), bad: true };
+      }
+      paintedRewards = undefined;
+      paintRewards();
+    };
+    set.onclick = () => {
+      if (!price.checkValidity()) return price.reportValidity();
+      const cost = Number(price.value);
+      if (create) void act('create', async () => { await source.makeReward!(event, cost); refused.delete(event); });
+      else void act('change', () => source.setRewardCost!(event, cost), twitch ? '' : `Sent to Streamer.bot. Check the cost on Twitch: the game can't tell whether it changed, and an action imported before this version ignores it.`);
+    };
+    const remove = row.querySelector<HTMLButtonElement>('.delete');
+    if (remove) remove.onclick = () => {
+      if (confirm(`Delete the ${title} reward from your channel? Its waiting redemptions are refunded first. The game offers to make it again between races.`)) void act('delete', async () => { await source.deleteReward!(event); rewardsLater = false; });
+    };
+    rows.append(row);
+  }
+}
+
 /** Opens setup on `at` (default: the install step if it has `problems`, else the step last shown), listing what's wrong with the install. */
 export function showSetup(problems: string[] = [], at?: Step) {
   if (!dialog.isConnected) document.body.append(dialog);
@@ -360,8 +443,8 @@ export function showSetup(problems: string[] = [], at?: Step) {
   else if (missing.length) chip('.twitch-chip', `${login} · rewards missing`, 'bad');
   else chip('.twitch-chip', `Logged in as ${login}`, 'ok');
   $('.twitch-status').textContent = !login ? `Log in once as the channel that streams.${rewards.length ? ` The game then asks the price of each of its channel-point rewards and creates it.` : ''}`
-    : missing.length ? `Logged in as ${login}. Rewards not created yet: ${missing.join(', ')}. The game asks their price between races.`
-    : `Logged in as ${login}.${rewards.length ? ` The game's rewards are created: change their cost in Twitch's dashboard. The game shows them only while a race runs.` : ''}`;
+    : missing.length ? `Logged in as ${login}. Rewards not created yet: ${missing.join(', ')}. Create them below, or the game asks their price between races.`
+    : `Logged in as ${login}.${rewards.length ? ` The game's rewards are created: change their cost below. The game shows them only while a race runs.` : ''}`;
   if (login) $('.twitch-status').textContent += ' Logging out also stops Twitch-direct chat.';
   report(problems);
   render();
@@ -392,14 +475,13 @@ export function offerRewards(source: ChatSource, betweenRaces: () => boolean) {
   popup.className = 'panel setup reward-popup';
   popup.setAttribute('aria-label', 'New channel-points reward');
   const twitch = chatSource() === 'twitch';
-  let dismissed = false;
   const offer = (event: Reward) => {
     const { title, prompt, cost } = REWARDS[event]!;
     popup.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>New reward</h1></header><div class="scroll"><section>
       <h2>${title}</h2>
       <p>A new channel-points reward: <b>${title}</b>. Viewers see:</p><p class="hint prompt"></p>
       <label class="field"><span>Price</span><input type="number" name="cost" min="1" max="1000000000" step="1" value="${cost}" required></label>
-      ${twitch ? `<p>The game creates it on your channel at this price. Change it or turn it off later in Twitch's dashboard.</p>`
+      ${twitch ? `<p>The game creates it on your channel at this price. Change its cost later in setup (<kbd>F2</kbd>), under Channel-point rewards.</p>`
         : `<ol class="how"><li>In Streamer.bot, click Create Reward (rewards made in Twitch's dashboard can't be refunded).</li><li>Title exactly <b>${title}</b>, cost the price above, and this prompt. Click a field to copy it.</li></ol>
         <div class="pairs"><input class="copy" readonly value="${title}"><input class="copy" readonly></div>`}
       <p class="report bad" hidden></p>
@@ -415,21 +497,20 @@ export function offerRewards(source: ChatSource, betweenRaces: () => boolean) {
       make.disabled = true;
       try {
         await source.makeReward!(event, Number(price.value));
+        refused.delete(event);
         popup.close();
       } catch (err) {
+        if (err instanceof HelixError && err.status === 400) refused.add(event);
         error.hidden = false;
-        error.textContent = err instanceof HelixError && err.status === 400
-          ? `Twitch refused it: the channel may already have a reward titled ${title} that the game didn't make. Delete or rename it on Twitch, then try again.`
-          : `Twitch didn't create it (${(err as Error).message ?? err}). Try again.`;
+        error.textContent = refusal(event, err, 'create');
       } finally { make.disabled = false; }
     };
-    popup.querySelector<HTMLButtonElement>('.later')!.onclick = () => { dismissed = true; popup.close(); };
+    popup.querySelector<HTMLButtonElement>('.later')!.onclick = () => { rewardsLater = true; popup.close(); };
     popup.showModal();
   };
   document.body.append(popup);
   const check = setInterval(() => {
-    if (dismissed) return clearInterval(check);
-    if (popup.open || dialog.open || !betweenRaces() || source.online() !== true) return;
+    if (rewardsLater || popup.open || dialog.open || !betweenRaces() || source.online() !== true) return;
     const missing = source.missingRewards?.();
     if (missing?.length) offer(missing[0]!);
   }, 1000);

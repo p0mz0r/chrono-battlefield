@@ -9,6 +9,12 @@ export interface ChatSource {
   missingRewards?(): Reward[] | undefined;
   /** Makes `event`'s reward: Twitch direct creates it at `cost` channel points; with Streamer.bot the operator made it by hand. */
   makeReward?(event: Reward, cost: number): Promise<void>;
+  /** Each reward's cost as far as the game knows (#284): Twitch direct's live, Streamer.bot's as last set from the game. */
+  rewardCosts?(): Partial<Record<Reward, number>>;
+  /** Changes `event`'s reward's cost; rejects if it couldn't be changed or, with Streamer.bot, sent. */
+  setRewardCost?(event: Reward, cost: number): Promise<void>;
+  /** Twitch direct only: refunds the reward's waiting redemptions, then deletes it, so it counts as missing again. */
+  deleteReward?(event: Reward): Promise<void>;
 }
 
 /** Streamer.bot's WebSocket server, at its defaults. */
@@ -20,6 +26,8 @@ const PENDING_KEY = 'rhino-streamerbot-redemptions';
 /** The game's rewards the operator made in Streamer.bot, as far as the game knows: said so, or one was redeemed. */
 // ponytail: never forgets one, so a reward deleted in Streamer.bot later isn't asked for again; ask Streamer.bot for the channel's rewards if that bites.
 const MADE_KEY = 'rhino-streamerbot-rewards';
+/** Each reward's cost as last set from the game (#284): Streamer.bot sends nothing back, so the game can't read the live one. */
+const COSTS_KEY = 'rhino-streamerbot-reward-costs';
 /** Seconds before the first reconnect, doubling to the longest. */
 export const RETRY = { first: 1, longest: 30 };
 
@@ -59,6 +67,7 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
   const { held: rewards, save } = heldRedemptions<{ id: string; title: string }>(race, PENDING_KEY);
   const open = () => socket?.readyState === 1;
   const made = (): Reward[] => { try { return JSON.parse(localStorage.getItem(MADE_KEY) ?? '[]') ?? []; } catch { return []; } };
+  const rewardCosts = (): Partial<Record<Reward, number>> => { try { return JSON.parse(localStorage.getItem(COSTS_KEY) ?? '{}') ?? {}; } catch { return {}; } };
   const markMade = (event: Reward) => { if (!made().includes(event)) localStorage.setItem(MADE_KEY, JSON.stringify([...made(), event])); };
   const viewer = (platform: string, user: User | null | undefined) => {
     const id = typeof user?.id === 'number' ? String(user.id) : user?.id;
@@ -132,5 +141,12 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
     // Streamer.bot can't list the channel's rewards: one is missing until the operator says they made it or it is redeemed.
     missingRewards: () => opened ? (Object.keys(REWARDS) as Reward[]).filter((event) => !made().includes(event)) : undefined,
     makeReward: async (event) => markMade(event),
+    rewardCosts,
+    async setRewardCost(event, cost) {
+      if (!open()) throw new Error("Streamer.bot isn't connected: start it, then try again.");
+      // An action imported before #284 logs the unknown outcome and changes nothing.
+      socket!.send(JSON.stringify({ request: 'DoAction', id: `rhino-cost-${event}`, action: { name: SETTLE_ACTION }, args: { reward: REWARDS[event]!.title, outcome: 'cost', cost } }));
+      localStorage.setItem(COSTS_KEY, JSON.stringify({ ...rewardCosts(), [event]: cost }));
+    },
   };
 }
