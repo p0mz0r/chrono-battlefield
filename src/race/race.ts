@@ -1,5 +1,5 @@
-import { addTank, createField, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, random, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
-import { courseProgress, factoryCentre, factoryDoor, forkProgress, type Course } from './course.js';
+import { addTank, bow, createField, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, poseOf, random, SHIP_HULL, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
+import { courseProgress, factoryCentre, factoryDoor, forkProgress, startFacing, type Course } from './course.js';
 import { bridgeInProgress, repairBridge, tickBridges, toggleBridge, type BridgeAction, type BridgeGrid } from './bridge.js';
 
 // The headless race (#6 rules, #8 chat contract): plain data stepped by `tickRace`, no rendering.
@@ -337,10 +337,13 @@ export interface Standing {
 /** The bridges a course's grid can toggle, when it has them. */
 const bridgesOf = ({ grid }: Course) => 'bridge' in grid && 'bridges' in grid ? grid as BridgeGrid : undefined;
 
+/** The field a race on `course` drives: its grid, and ships' hulls on a naval course. */
+const fieldOf = (course: Course, seed: number) => createField(course.grid, seed, course.file.type === 'naval' ? SHIP_HULL : undefined);
+
 /** A race on `course`, driving on its grid (the battlefield with its war factories standing). */
 export function createRace(course: Course, seed: number): Race {
   const bridgeGrid = bridgesOf(course);
-  return { course, field: createField(course.grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), globalCooldowns: { magnetron: 0, tesla: 0 }, feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, bridgeActions: [], bridgeEntries: new Map(), queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
+  return { course, field: fieldOf(course, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), globalCooldowns: { magnetron: 0, tesla: 0 }, feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, bridgeActions: [], bridgeEntries: new Map(), queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
 }
 
 export function commandList(race: Race): string[] {
@@ -1005,7 +1008,7 @@ function closeJoinWindow(race: Race) {
   const first = race.course.waypoints[0] ?? race.course.finish;
   race.racers.forEach((r, i) => {
     const c = cells[i]!;
-    r.tank = addTank(race.field, c, { facing: Math.round((Math.atan2(first.x - c.x, c.y - first.y) / (2 * Math.PI)) * 65536) & 0xffff });
+    r.tank = addTank(race.field, c, { facing: startFacing(c, first) });
     r.progress = courseProgress(race.course, c.x + 0.5, c.y + 0.5, 0);
     if (r.bot) { r.botNext = 5 * TICK_HZ + Math.floor(random(race.field) * 5 * TICK_HZ); r.botV3Next = random(race.field) < 0.5; }
   });
@@ -1022,7 +1025,7 @@ export function startNow(race: Race): void {
 export function simulateRace(race: Race, course: Course, bots = 10): void {
   endRace(race);
   // The editor's draft may stand its war factories elsewhere: a grid of its own, so a field of its own.
-  if (course.grid !== race.course.grid) [race.field, race.bridgeGrid] = [createField(course.grid, race.seed), bridgesOf(course)];
+  if (course.grid !== race.course.grid || course.file.type !== race.course.file.type) [race.field, race.bridgeGrid] = [fieldOf(course, race.seed), bridgesOf(course)];
   race.course = course;
   openJoinWindow(race);
   race.trial = true;
@@ -1181,7 +1184,9 @@ function drive(race: Race) {
       }
     }
     r.progress = r.fork ? forkProgress(course, r.fork.from, tank.x / 256, tank.y / 256) : courseProgress(course, tank.x / 256, tank.y / 256, r.next);
-    if (r.next === course.waypoints.length && !tank.cell.deck && course.finishArea.has(tank.cell.y * field.grid.width + tank.cell.x)) {
+    // A ship finishes as soon as its bow tip touches the finish area; a tank once it stands in it.
+    const tip = field.hull ? bow(field.hull, poseOf(tank)) : { x: tank.cell.x, y: tank.cell.y };
+    if (r.next === course.waypoints.length && !tank.cell.deck && course.finishArea.has(Math.floor(tip.y) * field.grid.width + Math.floor(tip.x))) {
       r.finishedAt = race.frame;
       r.progress = course.length;
       field.tanks.splice(field.tanks.indexOf(tank), 1); // the tank leaves the battlefield

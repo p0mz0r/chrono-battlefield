@@ -1,6 +1,6 @@
 import type { CellGrid } from '../battlefield/grid.js';
-import { drivable, findRoute, spotSpeed, STEPS } from '../movement/index.js';
-import { courseGrid, FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './course.js';
+import { drivable, findRoute, hullFits, hullsOverlap, SHIP_HULL, spotSpeed, STEPS, type Cell } from '../movement/index.js';
+import { courseGrid, FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, startFacing, type Course, type CourseFile, type LinePoint } from './course.js';
 import type { Race } from './race.js';
 
 /** The editor's working copy: a new course has no finish until the course maker places one. */
@@ -78,7 +78,7 @@ export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, mapGrid: Ce
       // Rhino Speed=6, GameSpeedBias=1.6, 30 Hz; add a modest turn allowance.
       seconds += Math.hypot(b.x - a.x, b.y - a.y) * 256 / (Math.floor(6 * 256 / 100) * 1.6 * 30 * spotSpeed(grid, { x: Math.floor(b.x), y: Math.floor(b.y), deck: b.deck })) * 1.15;
     }
-    errors.push(...factoryErrors(file, grid));
+    errors.push(...factoryErrors(file, grid), ...(file.type === 'naval' ? shipErrors(course, mapGrid) : []));
     return { errors, course, seconds, suggestedBridges: crossedBridges(grid, [course.line, ...[...course.forks.values()].map((fork) => fork.line)]) };
   } catch (error) {
     errors.push((error as Error).message, ...factoryErrors(file, grid));
@@ -110,6 +110,52 @@ function factoryErrors(file: CourseFile, grid: CellGrid): string[] {
   }
   return errors.sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]));
 }
+
+/**
+ * Where ships can't race a naval course (ADR 0011): a start cell without room for a ship at its start facing, clear of land
+ * and the other starts, or one from which no ship can sail the waypoints (and every fork) to the finish under full-hull
+ * clearance, turns included. All bridges stand, as at the start of every race.
+ */
+function shipErrors(course: Course, map: CellGrid): string[] {
+  // Sailing every start takes a while on a big map: only again once the map or a placement it reads changes, not per keystroke.
+  const key = JSON.stringify([course.file.startGrid, course.file.waypoints, course.file.laps, course.file.forks, course.file.finish, course.file.factories]);
+  if (lastShipCheck?.map === map && lastShipCheck.key === key) return lastShipCheck.errors;
+  const errors: string[] = [], { grid, startGrid, waypoints, finish, forks } = course;
+  const poses = startGrid.map((c) => ({ x: c.x + 0.5, y: c.y + 0.5, facing: startFacing(c, waypoints[0] ?? finish) }));
+  const arrivals = waypoints.map(() => new Set<number>()); // facings ships reach each waypoint on, where forks set off
+  /** Sails `points` from leg `i` on: the first point a ship at `at`, `facing` can't reach, or undefined. Memoised, as every start soon sails the same legs. */
+  const sail = (points: Cell[], main = false, memo = new Map<string, Cell | undefined>()) => function from(i: number, at: Cell, facing: number): Cell | undefined {
+    if (i === points.length) return undefined;
+    const key = `${i},${at.x},${at.y},${facing}`;
+    if (!memo.has(key)) {
+      const route = findRoute(grid, { ...at, deck: false }, points[i]!, undefined, { hull: SHIP_HULL, facing });
+      const on = route?.length ? route.at(-1)! * 8192 : facing;
+      if (route && main && i < waypoints.length) arrivals[i]!.add(on);
+      memo.set(key, route ? from(i + 1, points[i]!, on) : points[i]);
+    }
+    return memo.get(key);
+  };
+  const main = sail([...waypoints, finish], true);
+  for (const [n, pose] of poses.entries()) {
+    const close = poses.findIndex((p, m) => m !== n && hullsOverlap(SHIP_HULL, pose, p));
+    if (!hullFits(grid, SHIP_HULL, pose)) errors.push(`Start ${n + 1} has no room for a ship.`);
+    else if (close >= 0) errors.push(`Start ${n + 1} is too close to start ${close + 1} for two ships.`);
+    else {
+      const stuck = main(0, startGrid[n]!, pose.facing);
+      if (stuck) errors.push(`Start ${n + 1}: a ship can't sail to ${stuck.x},${stuck.y}.`);
+    }
+  }
+  for (const [i, fork] of forks) {
+    const leg = sail([...fork.via, waypoints[fork.to]!]);
+    for (const facing of arrivals[i]!) {
+      const stuck = leg(0, waypoints[i]!, facing);
+      if (stuck) { errors.push(`A ship can't sail the fork from ${waypoints[i]!.x},${waypoints[i]!.y} to ${stuck.x},${stuck.y}.`); break; }
+    }
+  }
+  lastShipCheck = { map, key, errors };
+  return errors;
+}
+let lastShipCheck: { map: CellGrid; key: string; errors: string[] } | undefined;
 
 /** Undo history of draft snapshots; typing in one text field is one step, not one per key. */
 export function createHistory(draft: CourseDraft) {

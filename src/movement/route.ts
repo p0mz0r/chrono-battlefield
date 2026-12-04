@@ -1,3 +1,12 @@
+import { hullFits, sweepFits, TURN_SAMPLE, turnBy, type Hull, type Pose } from './hull.js';
+
+/** `[HTNK]` in rulesmd: `Speed=6`, `ROT=5`; ships move as the Rhino does. */
+const RHINO = { speed: 6, rot: 5 };
+/** Speed → leptons/frame (×256/100, truncated) × `GameSpeedBias=1.6`: 24 for the Rhino. */
+export const TOP_SPEED = Math.floor((RHINO.speed * 256) / 100) * 1.6;
+/** Turn in place, 1/65536 turn a frame. */
+export const ROT_PER_TICK = RHINO.rot * 256;
+
 /** A cell on the battlefield grid: x grows south-east on screen, y south-west. */
 export interface Cell {
   x: number;
@@ -112,19 +121,91 @@ export const spotIndex = (g: CellGrid, s: Spot) => (s.y * g.width + s.x) * 2 + (
  * 8-neighbour A* where a step costs its travel time: distance (1, or √2 on diagonals) over the
  * entered spot's speed (ADR 0005), times `price(spotIndex)` (occupancy pricing, default 1).
  * Returns the facings (0-7) to step, or undefined when `to` (either layer) can't be reached.
+ * A `ship` searches cells × 8 headings (ADR 0011): each step first turns in place, priced at its frames, and
+ * only steps whose whole turn and step keep the hull clear of land count.
  */
-export function findRoute(g: CellGrid, from: Spot, to: Cell, price?: (spot: number) => number): number[] | undefined {
-  const w = g.width, n = w * g.height * 2;
+export function findRoute(g: CellGrid, from: Spot, to: Cell, price?: (spot: number) => number, ship?: { hull: Hull; facing: number }): number[] | undefined {
+  const k = ship ? 8 : 1, w = g.width, n = w * g.height * 2 * k;
   const cost = new Float64Array(n).fill(Infinity);
   const via = new Int8Array(n).fill(-1);
   const parent = new Int32Array(n).fill(-1);
   const closed = new Uint8Array(n);
-  const start = spotIndex(g, from);
-  // ponytail: binary heap with lazy deletion; fine for ≤ 512×512 battlefields.
-  const heap: [number, number, number][] = []; // [f, seq, spot]
+  const start = spotIndex(g, from) * k + (ship ? Math.round(ship.facing / 8192) & 7 : 0);
+  // Hull checks repeat across headings and neighbours: memoised per search by half-cell position and sample facing
+  // (0 unknown, 1 fits, 2 clips). Not across searches: a bridge going down changes the grid in place.
+  const fitted = ship ? new Uint8Array((2 * w + 1) * (2 * g.height + 1) * (65536 / TURN_SAMPLE)) : undefined;
+  const fits = (p: Pose) => {
+    const key = (Math.round(p.y * 2) * (2 * w + 1) + Math.round(p.x * 2)) * (65536 / TURN_SAMPLE) + p.facing / TURN_SAMPLE;
+    if (!fitted![key]) fitted![key] = hullFits(g, ship!.hull, p) ? 1 : 2;
+    return fitted![key] === 1;
+  };
+  // A turn and step from a cell keeps a hull within `reach + radius` of the step, so with water `around` cells every way
+  // round (no map edge) it fits without checking: most of open water. Land cells counted by a summed-area table.
+  const around = ship ? Math.ceil(ship.hull.reach + ship.hull.radius + 0.5) : 0, sw = w + 1;
+  const land = ship ? new Int32Array(sw * (g.height + 1)) : undefined;
+  if (land) for (let y = 0; y < g.height; y++) for (let x = 0; x < w; x++) land[(y + 1) * sw + x + 1] = (drivable(g, x, y) ? 0 : 1) + land[y * sw + x + 1]! + land[(y + 1) * sw + x]! - land[y * sw + x]!;
+  const openWater = (c: Cell) => {
+    const x0 = c.x - around, y0 = c.y - around, x1 = c.x + around + 1, y1 = c.y + around + 1;
+    return x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= g.height && land![y1 * sw + x1]! - land![y0 * sw + x1]! - land![y1 * sw + x0]! + land![y0 * sw + x0]! === 0;
+  };
+  const { heap, push, pop } = minHeap();
   let seq = 0;
-  const less = (a: [number, number, number], b: [number, number, number]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-  const push = (item: [number, number, number]) => {
+  const spotOf = (s: number): Spot => { const c = Math.floor(s / k) >> 1; return { x: c % w, y: Math.floor(c / w), deck: (Math.floor(s / k) & 1) === 1 }; };
+  // A ship's heuristic is a tank's exact travel time to `to` (a ship takes a subset of a tank's steps, plus turns),
+  // weighted 1.5: routes at most that much longer, found in a fraction of the search over cells × headings.
+  const toGo = ship && travelTimes(g, to);
+  const h = (s: Spot) => {
+    if (toGo) return toGo[spotIndex(g, s)]!;
+    const dx = Math.abs(s.x - to.x), dy = Math.abs(s.y - to.y);
+    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+  };
+
+  let goal = -1;
+  cost[start] = 0;
+  push([h(from), seq++, start]);
+  while (heap.length) {
+    const [, , s] = pop();
+    if (closed[s]) continue;
+    const here = spotOf(s);
+    if (here.x === to.x && here.y === to.y) { goal = s; break; }
+    closed[s] = 1;
+    const facing = s === start ? ship?.facing ?? 0 : (s % k) * 8192, clear = ship && openWater(here);
+    for (let f = 0; f < 8; f++) {
+      const next = stepTo(g, here, f);
+      if (!next) continue;
+      let turn = 0;
+      if (ship) {
+        if (!clear && !sweepFits(g, ship.hull, here, facing, f, STEPS[f]!, fits)) continue;
+        turn = (Math.ceil(Math.abs(turnBy(facing, f * 8192)) / ROT_PER_TICK) * TOP_SPEED) / 256; // frames turning, in cells sailed
+      }
+      const ns = spotIndex(g, next) * k + (ship ? f : 0);
+      const gc = cost[s]! + turn + ((f & 1 ? Math.SQRT2 : 1) / spotSpeed(g, next)) * (price?.(spotIndex(g, next)) ?? 1);
+      if (gc < cost[ns]! && h(next) < Infinity) {
+        cost[ns] = gc;
+        via[ns] = f;
+        parent[ns] = s;
+        push([gc + h(next) * (ship ? 1.5 : 1), seq++, ns]);
+      }
+    }
+  }
+  if (goal < 0) return undefined;
+  const facings: number[] = [];
+  for (let s = goal; s !== start; ) {
+    facings.push(via[s]!);
+    s = parent[s]!;
+  }
+  return facings.reverse();
+}
+
+
+type Entry = [number, number, number]; // [key, seq, spot]
+
+/** A binary min-heap on [key, seq] with lazy deletion. */
+// ponytail: fine for ≤ 512×512 battlefields.
+function minHeap() {
+  const heap: Entry[] = [];
+  const less = (a: Entry, b: Entry) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+  const push = (item: Entry) => {
     heap.push(item);
     for (let i = heap.length - 1; i > 0; ) {
       const p = (i - 1) >> 1;
@@ -149,40 +230,42 @@ export function findRoute(g: CellGrid, from: Spot, to: Cell, price?: (spot: numb
     }
     return top;
   };
-  const spotOf = (s: number): Spot => { const c = s >> 1; return { x: c % w, y: Math.floor(c / w), deck: (s & 1) === 1 }; };
-  const h = (s: Spot) => {
-    const dx = Math.abs(s.x - to.x), dy = Math.abs(s.y - to.y);
-    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
-  };
-
-  let goal = -1;
-  cost[start] = 0;
-  push([h(from), seq++, start]);
-  while (heap.length) {
-    const [, , s] = pop();
-    if (closed[s]) continue;
-    const here = spotOf(s);
-    if (here.x === to.x && here.y === to.y) { goal = s; break; }
-    closed[s] = 1;
-    for (let f = 0; f < 8; f++) {
-      const next = stepTo(g, here, f);
-      if (!next) continue;
-      const ns = spotIndex(g, next);
-      const gc = cost[s]! + ((f & 1 ? Math.SQRT2 : 1) / spotSpeed(g, next)) * (price?.(ns) ?? 1);
-      if (gc < cost[ns]!) {
-        cost[ns] = gc;
-        via[ns] = f;
-        parent[ns] = s;
-        push([gc + h(next), seq++, ns]);
-      }
-    }
-  }
-  if (goal < 0) return undefined;
-  const facings: number[] = [];
-  for (let s = goal; s !== start; ) {
-    facings.push(via[s]!);
-    s = parent[s]!;
-  }
-  return facings.reverse();
+  return { heap, push, pop };
 }
 
+/** Travel times by grid and goal, while the grid's passability (`stamp`) stays the same: a bridge changes it in place. */
+const timesCache = new WeakMap<CellGrid, { stamp: number; byGoal: Map<number, Float64Array> }>();
+
+/** A cheap hash of what passability reads: speeds, blockers and decks. */
+function stamp(g: CellGrid): number {
+  let h = 0;
+  for (let i = 0; i < g.width * g.height; i++) h = (Math.imul(h, 31) + Math.round(g.speed[i]! * 100) * 7 + (g.blocked[i] ? 3 : 0) + g.deck[i]! + 1) | 0;
+  return h;
+}
+
+/** A tank's travel time (as `findRoute` prices it, unoccupied) from every spot to `to`, by spot index: Dijkstra back from `to`. */
+function travelTimes(g: CellGrid, to: Cell): Float64Array {
+  const now = stamp(g);
+  let cached = timesCache.get(g);
+  if (cached?.stamp !== now) timesCache.set(g, (cached = { stamp: now, byGoal: new Map() }));
+  const key = to.y * g.width + to.x;
+  if (!cached.byGoal.has(key)) cached.byGoal.set(key, searchTimes(g, to));
+  return cached.byGoal.get(key)!;
+}
+
+function searchTimes(g: CellGrid, to: Cell): Float64Array {
+  const w = g.width, time = new Float64Array(w * g.height * 2).fill(Infinity), { heap, push, pop } = minHeap();
+  for (const deck of [false, true]) { const s = spotIndex(g, { ...to, deck }); time[s] = 0; push([0, 0, s]); }
+  while (heap.length) {
+    const [t, , s] = pop();
+    if (t > time[s]!) continue;
+    const c = s >> 1, here: Spot = { x: c % w, y: Math.floor(c / w), deck: (s & 1) === 1 };
+    for (let f = 0; f < 8; f++) for (const deck of [false, true]) {
+      const from: Spot = { x: here.x - STEPS[f]!.x, y: here.y - STEPS[f]!.y, deck }, to = stepTo(g, from, f);
+      if (!to || to.deck !== here.deck || from.x < 0 || from.y < 0 || from.x >= w || from.y >= g.height) continue;
+      const ft = t + (f & 1 ? Math.SQRT2 : 1) / spotSpeed(g, here), fs = spotIndex(g, from);
+      if (ft < time[fs]!) { time[fs] = ft; push([ft, 0, fs]); }
+    }
+  }
+  return time;
+}

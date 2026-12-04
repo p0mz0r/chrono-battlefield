@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
+import { findRoute, hullsOverlap, moveTank, poseOf, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
 import { readCourseFile } from './courseFile.js';
 import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, droneSpot, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, stopRace, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
@@ -1780,6 +1780,42 @@ describe('trial race', () => {
     endRace(race);
     openJoinWindow(race, { joinSeconds: 1 });
     expect(say(race, 'a', '!rhino', 'Kane').ok).toBe(true);
+  });
+});
+
+describe('naval race', () => {
+  /** 30×12 open water (a naval grid: water only) round an island block, ten start cells two apart in the west. */
+  const sea = (): CellGrid => {
+    const g = grid(Array.from({ length: 12 }, (_, y) => Array.from({ length: 30 }, (_, x) => (x >= 12 && x < 16 && y >= 4 && y < 8 ? '#' : '.')).join('')));
+    return { ...g, float: { speed: g.speed as number[], deckSpeed: 0 } } as CellGrid;
+  };
+  const naval = (finish: [number, number] = [26, 6]): CourseFile => ({ ...loopCourse(1), type: 'naval', waypoints: [], laps: [], finish,
+    startGrid: [[2, 1], [5, 1], [2, 3], [5, 3], [2, 5], [5, 5], [2, 7], [5, 7], [2, 9], [5, 9]] });
+
+  it('finishes a ship as soon as its bow tip touches the finish area, before its centre is in', () => {
+    const race = createRace(loadCourse(naval(), MAP, sea()), 3);
+    race.enabled.clear(); // no bot V3s or shields
+    simulateRace(race, race.course, 1);
+    const ship = race.racers[0]!;
+    while (ship.finishedAt === undefined && race.frame < 3000) tickRace(race);
+    const tank = ship.tank!, { finishArea } = race.course, w = race.course.grid.width;
+    expect(ship.finishedAt).toBeDefined();
+    expect(finishArea.has(Math.floor(tank.y / 256) * w + Math.floor(tank.x / 256))).toBe(false);
+    expect(race.field.tanks).not.toContain(tank); // it leaves at once
+  });
+
+  it('races ten ships to the finish with no hulls overlapping, on any tick', () => {
+    const race = createRace(loadCourse({ ...naval([26, 2]), waypoints: [[22, 9]] }, MAP, sea()), 7);
+    race.enabled.clear();
+    simulateRace(race, race.course);
+    const hull = race.field.hull!;
+    while (race.phase !== 'results' && race.frame < 6000) {
+      tickRace(race);
+      for (const a of race.field.tanks) for (const b of race.field.tanks) {
+        if (a.id < b.id && !a.ghost && !b.ghost && hullsOverlap(hull, poseOf(a), poseOf(b))) expect.fail(`ships ${a.id} and ${b.id} overlap on frame ${race.frame}`);
+      }
+    }
+    expect(race.racers.filter((r) => r.finishedAt !== undefined).length).toBeGreaterThanOrEqual(9); // the last still racing places last
   });
 });
 
