@@ -9,15 +9,17 @@ import { connectGameLink } from './chat/gameLink.js';
 import { twitchSession } from './chat/twitchLogin.js';
 import { floorLevel, LEPTONS_PER_CELL, spotLevel, STEPS, tankCell, TICK_HZ, type Cell, type Spot } from './movement/index.js';
 import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load.js';
+import { BRIDGE_ACTOR } from './race/bridge.js';
+import { sequenceFrame } from './ra2/render/sequence.js';
 import { desolatorFrame } from './assets/rhino.js';
 import { loadSounds } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
-import { mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
+import { bridgeLabels, mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
-import { importedCourses, importFolder } from './race/courseFile.js';
+import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
 import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
 
 // The race page: a bundled course over its battlefield, the race as the stream sees it (camera modes in race/camera.ts,
@@ -125,8 +127,10 @@ async function main() {
   // Bundled courses, then those the operator imported (race setup > Import courses), by id.
   const imported = edit ? [] : await importedCourses().catch(() => []);
   // The launcher serves the course files beside the exe (courses\, the release's own included); new ones join `imported`.
-  const folder = edit || import.meta.env.DEV ? {} : await fetch('/__courses').then((res) => res.json() as Promise<Record<string, string>>).catch(() => ({}));
-  const report = await importFolder(folder, imported, (path) => readInstall(path));
+  const launcherFiles = (path: string) => edit || import.meta.env.DEV ? {} : fetch(path).then((res) => res.json() as Promise<Record<string, string>>).catch(() => ({}));
+  const report = await importFolder(await launcherFiles('/__courses'), imported, (path) => readInstall(path));
+  // Release courses that differ from the operator's file in courses\: race setup asks which to replace (#270).
+  const offered = offeredCourses(await launcherFiles('/__courses/offered'));
   const courses: Record<string, CourseFile> = { ...COURSES, ...Object.fromEntries(imported.map((entry) => [entry.id, entry.course])) };
   const find = (name?: string) => Object.entries(courses).find(([path]) => !name || path === name || path.endsWith(`/${name}.json`))?.[1];
   // A remembered choice may since have been removed (an imported course): then the first course.
@@ -146,7 +150,7 @@ async function main() {
   } : readInstall;
   progress('Loading the battlefield…');
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, desolator, ivan, engineer, warFactory, drone }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -215,8 +219,8 @@ async function main() {
   // shadows the silhouette's depth test, and a deck layer, if either shows on stream.
   const shadows = new Container();
   world.addChild(shadows, targetRing, things);
-  const bridgeEffects = course.file.bridges.map(([x, y]) => {
-    const id = grid.bridge[y * grid.width + x]!, bridge = grid.bridges[id]!;
+  const bridgeEffects = bridgeLabels(course.file.bridges, battlefield, toScreen).map(({ id, text, x, y }) => {
+    const bridge = grid.bridges[id]!;
     const flash = new Graphics();
     for (const i of bridge.cells) {
       const cx = i % grid.width, cy = (i - cx) / grid.width;
@@ -226,7 +230,10 @@ async function main() {
     }
     flash.visible = false;
     world.addChild(flash);
-    return { id, flash, destroyed: !!bridge.destroyed, changedAt: -Infinity };
+    const label = new Text({ text, style: { fill: 0xff9a2e, fontSize: 20, fontWeight: '800', fontFamily: 'Segoe UI, sans-serif', stroke: { color: 0x080b10, width: 5 } } });
+    label.anchor.set(0, 0.5);
+    world.addChild(label);
+    return { id, flash, label, x, y, destroyed: !!bridge.destroyed, changedAt: -Infinity };
   });
   // Interaction art over the battlefield: rockets, Tesla tanks, their effects.
   // ponytail: drawn above every object, not depth-sorted; #45 does proper sorting.
@@ -264,6 +271,8 @@ async function main() {
   const frameOf = (dx: number, dy: number) => (Math.round((Math.atan2(dx, -dy) / (2 * Math.PI)) * 32) + 40) % 32;
   let fxUsed = 0;
   const droneSprites: Sprite[] = [];
+  const bridgeActors: Sprite[] = [];
+  const [ivanTex, engineerTex] = await Promise.all([animTextures(ivan), animTextures(engineer)]);
   const put = (tex: Texture, x: number, y: number) => {
     const sprite = (fx.children[fxUsed++] as Sprite | undefined) ?? fx.addChild(new Sprite());
     sprite.anchor.set(0.5);
@@ -460,11 +469,10 @@ async function main() {
       turret.texture = tex.turret[frame]!;
       shadow.texture = shadowTex[frame]!;
       const stunned = r.stunUntil > race.frame, shielded = r.shieldUntil > race.frame, boosted = r.boostUntil > race.frame;
-      body.tint = turret.tint = stunned ? 0xff6030 : boosted ? 0x60ff60 : 0xffffff;
+      body.tint = turret.tint = shielded ? 0x404040 : stunned ? 0xff6030 : boosted ? 0x60ff60 : 0xffffff;
       fire.visible = stunned; // burning until the stun ends
       if (stunned) fire.texture = fireTex[Math.floor((race.frame + a) * ANIM_FPS / TICK_HZ) % fireTex.length]!;
       effects.clear();
-      if (shielded) effects.circle(0, -5, 22).stroke({ color: 0x50caff, width: 2, alpha: 0.9 });
       if (r.immunityUntil > race.frame && !stunned) effects.circle(0, -5, 25).stroke({ color: 0xffc030, width: 1, alpha: 0.8 });
       if (r.protectedUntil > race.frame) effects.circle(0, -5, 28).stroke({ color: 0xff55ff, width: 1, alpha: 0.7 });
       const lvl = tankLevel(fx, fy, on), p = toScreen(fx, fy, lvl);
@@ -494,6 +502,9 @@ async function main() {
       tag.scale.set(1 / world.scale.x);
     }
     for (const effect of bridgeEffects) {
+      effect.label.visible = !edit;
+      effect.label.scale.set(1 / world.scale.x);
+      effect.label.position.set(effect.x + 16 / world.scale.x, effect.y);
       const destroyed = !!grid.bridges[effect.id]!.destroyed;
       if (destroyed !== effect.destroyed) {
         effect.destroyed = destroyed;
@@ -581,6 +592,26 @@ async function main() {
       missiles.ellipse(p.x, p.y, 10, 5).fill({ color: 0x000000, alpha: 0.3 * d.alpha });
       put(desolatorTex[desolatorFrame((now - d.lands) / TICK_HZ, d.facing)]!, p.x, p.y).alpha = d.alpha;
     }
+    race.bridgeActions.forEach((action, i) => {
+      const age = Math.max(0, (now - action.at) / TICK_HZ), progress = action.repair ? Math.min(1, age / BRIDGE_ACTOR.repair) : 0;
+      const x = action.spawn.x + (action.target.x - action.spawn.x) * progress + 0.5;
+      const y = action.spawn.y + (action.target.y - action.spawn.y) * progress + 0.5;
+      const startLevel = level(Math.floor(action.spawn.x), Math.floor(action.spawn.y));
+      const endLevel = grid.level[action.target.y * grid.width + action.target.x]! + (action.target.deck ? 4 : 0);
+      const p = toScreen(x, y, startLevel + (endLevel - startLevel) * progress);
+      const from = ground(action.spawn.x, action.spawn.y), to = ground(action.target.x, action.target.y);
+      const facing = (8 - Math.round(Math.atan2(to.x - from.x, from.y - to.y) / (Math.PI / 4)) % 8) % 8;
+      const art = action.repair ? engineer : ivan, textures = action.repair ? engineerTex : ivanTex;
+      const walking = action.repair, planting = !walking && age < BRIDGE_ACTOR.plant;
+      const state = art.sequence.states[walking ? 'walk' : planting ? 'fireup' : 'ready']!;
+      const step = walking ? Math.floor(age * ANIM_FPS) : planting ? Math.floor(age * state.count / BRIDGE_ACTOR.plant) : 0;
+      const actor = bridgeActors[i] ??= things.addChild(Object.assign(new Sprite(), { anchor: 0.5 }));
+      actor.texture = textures[sequenceFrame(state, facing, step)]!;
+      actor.position.set(p.x, p.y);
+      actor.visible = true;
+      actor.zIndex = (x + y) * 15 + (action.target.deck ? 60 * progress : 0);
+    });
+    for (let i = race.bridgeActions.length; i < bridgeActors.length; i++) bridgeActors[i]!.visible = false;
     drawFactories(editorFactories ?? race.course.factories);
     // Terror drones scuttle to their tanks, walking their SHP's 6 frames a facing; `dron.shp`'s facings run anticlockwise on screen from straight up.
     // They sort among the bridges as tanks do, so one on a deck draws on it and one on the road below draws under it (#250).
@@ -689,7 +720,7 @@ async function main() {
   });
   else {
     lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
-      (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed));
+      (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed, offered));
     // Overview's manual frame: drag pans, the wheel zooms toward the cursor.
     const manual = () => (manualFrame ??= { scale: world.scale.x, x: world.position.x, y: world.position.y });
     let drag: { x: number; y: number } | undefined;

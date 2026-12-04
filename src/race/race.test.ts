@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
+import { readCourseFile } from './courseFile.js';
 import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, droneSpot, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, stopRace, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
 import { TICK_HZ } from '../movement/index.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describeInstall, readFromDir } from '../../test/install.js';
 import { importBattlefield } from '../battlefield/import.js';
 
-const COURSES: Record<string, CourseFile> = Object.fromEntries(['courses', 'release-courses'].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.json') && !f.endsWith('.rhino-course.json')).map((f) => [`${dir}/${f}`, JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'))])));
+/** Course files and release export files (`*.rhino-course.json`), by path. */
+const COURSES: Record<string, string> = Object.fromEntries(['courses', 'release-courses'].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => [`${dir}/${f}`, readFileSync(`${dir}/${f}`, 'utf8')])));
 
 /** A grid from rows of chars: `.` clear ground, `#` blocked. */
 function grid(rows: string[]): CellGrid {
@@ -98,6 +100,45 @@ const racing = (seed = 1) => {
 };
 
 describe('audience interactions', () => {
+  describe.each([undefined, 'extension'] as const)('boost via %s', (via) => {
+    const boost = (race: Race, viewerId: string, text = '!boost') => chat(race, { viewerId, name: viewerId, text, via });
+
+    it('boosts only the racer sending the bare command, with the usual feed and cooldown', () => {
+      const race = racing(3), own = race.racers[0]!;
+      own.boostUntil = race.frame + TICK_HZ;
+      expect(boost(race, 'a')).toEqual({ ok: true, reason: 'boost Kane' });
+      expect(own.boostUntil).toBe(race.frame + 5 * TICK_HZ);
+      expect(own.tank!.speedFactor).toBe(1.5);
+      expect(race.racers.slice(1).every((r) => r.boostUntil === 0)).toBe(true);
+      expect(race.feed.at(-1)).toBe('a ▸ boost ▸ Kane');
+      expect(race.cooldowns.get('a')).toBe(race.frame + 20 * TICK_HZ);
+      const bursts = race.racers.map((r) => r.boostUntil);
+      expect(boost(race, 'a')).toEqual({ ok: false, reason: 'cooldown 20 s' });
+      expect(race.racers.map((r) => r.boostUntil)).toEqual(bursts);
+    });
+
+    it('boosts a random tank after the racer finishes, still respecting the viewer cooldown', () => {
+      const race = racing(3);
+      race.racers[0]!.finishedAt = race.frame;
+      expect(boost(race, 'a').ok).toBe(true);
+      expect(race.racers[0]!.boostUntil).toBe(0);
+      expect(race.racers.filter((r) => r.boostUntil > race.frame)).toHaveLength(1);
+      const bursts = race.racers.map((r) => r.boostUntil);
+      expect(boost(race, 'a')).toEqual({ ok: false, reason: 'cooldown 20 s' });
+      expect(race.racers.map((r) => r.boostUntil)).toEqual(bursts);
+    });
+
+    it('keeps random boosts for non-racers and named boosts for everyone', () => {
+      const race = racing(3);
+      expect(boost(race, 'viewer').ok).toBe(true);
+      expect(race.racers.filter((r) => r.boostUntil > race.frame)).toHaveLength(1);
+      expect(boost(race, 'a', '!boost Kara')).toEqual({ ok: true, reason: 'boost Kara' });
+      expect(boost(race, 'other', '!boost Kane')).toEqual({ ok: true, reason: 'boost Kane' });
+      expect(race.racers[0]!.boostUntil).toBe(race.frame + 5 * TICK_HZ);
+      expect(race.racers[1]!.boostUntil).toBe(race.frame + 5 * TICK_HZ);
+    });
+  });
+
   it('keeps the last chat lines for the stream, plain chat and commands alike, across races', () => {
     const race = racing();
     for (let i = 0; i < CHAT_LOG + 5; i++) say(race, 'c', `hello ${i}`, 'Cody');
@@ -120,7 +161,7 @@ describe('audience interactions', () => {
     expect(pressed.results).toEqual(typed.results);
     expect(pressed.results.map((r) => r.ok)).toEqual([true, false, false, true, false]);
     for (const key of ['feed', 'cooldowns', 'hype', 'sounds'] as const) expect(pressed.race[key]).toEqual(typed.race[key]);
-    expect(pressed.race.racers.map((r) => r.boostUntil)).toEqual(typed.race.racers.map((r) => r.boostUntil)); // same random target
+    expect(pressed.race.racers.map((r) => r.boostUntil)).toEqual(typed.race.racers.map((r) => r.boostUntil)); // same own tank
     expect(typed.race.chatLog).toHaveLength(5);
     expect(pressed.race.chatLog).toEqual([]);
   });
@@ -204,7 +245,7 @@ describe('audience interactions', () => {
     expect(kara.stunUntil).toBeGreaterThan(race.frame);
   });
 
-  it('ignores a typed !tesla, with or without a name, but strikes from the extension under the viewer cooldown', () => {
+  it('ignores a typed !tesla, with or without a name, but strikes from the extension under the global cooldown', () => {
     const race = racing();
     race.sounds.length = 0;
     const feed = [...race.feed];
@@ -214,10 +255,27 @@ describe('audience interactions', () => {
     const press = () => chat(race, { viewerId: 'v', name: 'Vera', text: '!tesla', via: 'extension' });
     expect(press().reason).toMatch(/^tesla /);
     expect(race.teslas).toHaveLength(1);
-    expect(press().reason).toBe('cooldown 45 s');
+    expect(press().reason).toBe('cooldown 30 s');
     race.enabled.delete('tesla');
-    ticks(race, 45 * TICK_HZ);
+    ticks(race, 30 * TICK_HZ);
     expect(press()).toEqual({ ok: false, reason: 'ignored' });
+  });
+
+  it('holds the Tesla strike to one 30 s global cooldown, for every viewer, redemptions and extension presses alike', () => {
+    const race = racing();
+    for (const r of race.racers) if (r.bot) r.botNext = Infinity;
+    const press = (viewerId: string) => chat(race, { viewerId, name: viewerId, text: '!tesla', via: 'extension' });
+    const redeem = (viewerId: string, reference: string) => paid(race, { viewerId, name: viewerId, event: 'tesla', via: 'redemption', reference });
+    expect(redeem('w', 'r1').reason).toMatch(/^tesla /);
+    ticks(race, 12 * TICK_HZ);
+    expect(press('x')).toEqual({ ok: false, reason: 'cooldown 18 s' });
+    expect(redeem('v', 'r2')).toEqual({ ok: false, reason: 'cooldown 18 s' });
+    expect(race.settlements).toEqual([{ reference: 'r1', outcome: 'fulfilled' }, { reference: 'r2', outcome: 'refunded' }]);
+    expect(paid(race, { viewerId: 'w', name: 'w', event: 'magnetron', via: 'redemption', reference: 'm1' })).toEqual({ ok: true, reason: 'queued' });
+    ticks(race, 18 * TICK_HZ);
+    expect(press('x').reason).toMatch(/^tesla /);
+    expect(say(race, 'x', '!boost').ok).toBe(true); // the press starts no viewer cooldown
+    expect(redeem('v', 'r3')).toEqual({ ok: false, reason: 'cooldown 30 s' });
   });
 
   it('strikes a random tank still racing on a Tesla redemption, fulfilled when it goes off', () => {
@@ -1505,8 +1563,14 @@ describe('war factory', () => {
 
 describeInstall('bundled and release courses', () => {
   it.each(Object.keys(COURSES))('%s loads over its battlefield from the install', async (path) => {
-    const file = COURSES[path]!;
-    const course = loadCourse(file, await readFromDir(file.map), (await importBattlefield(readFromDir, file.map)).grid);
+    // An export file goes through race setup's own import checks; a custom map travels inside it, its theater art comes from the install.
+    const { course: file, map } = path.endsWith('.rhino-course.json')
+      ? await readCourseFile(path, COURSES[path]!, (p) => readFromDir(p))
+      : { course: JSON.parse(COURSES[path]!) as CourseFile, map: undefined };
+    const read = map
+      ? async (p: string, offset?: number, length?: number) => p === file.map ? map.subarray(offset ?? 0, offset === undefined ? undefined : offset + length!) : readFromDir(p, offset, length)
+      : readFromDir;
+    const course = loadCourse(file, await read(file.map), (await importBattlefield(read, file.map)).grid);
     expect(course.startGrid).toHaveLength(10);
     expect(course.finishArea.size).toBeGreaterThan(0);
   }, 30_000);
@@ -1598,6 +1662,7 @@ describe('Magnetron', () => {
 
     const ended = calm();
     redeem(ended);
+    ended.globalCooldowns.magnetron = 0;
     redeem(ended, 'w', 'Wes');
     tickRace(ended);
     endRace(ended);
@@ -1646,22 +1711,34 @@ describe('Magnetron', () => {
     expect(race.settlements.map((s) => s.reference + ' ' + s.outcome)).toEqual(['v refunded', 'w refunded', 'x refunded']);
   });
 
-  it('is free from the Twitch extension: held to the viewer cooldown, one waiting per viewer, and never from typed chat', () => {
+  it('is free from the Twitch extension: held to the global cooldown, one waiting per viewer, and never from typed chat', () => {
     const race = calm();
     const press = (viewerId: string, via?: 'extension') => chat(race, { viewerId, name: viewerId, text: '!magnetron', ...via ? { via } : {} });
     expect(press('a')).toEqual({ ok: false, reason: 'ignored' });
     expect(press('a', 'extension')).toEqual({ ok: true, reason: 'queued' });
     expect(eventChips(race).map((c) => c.label)).toEqual(['MAGNETRON · a']);
-    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'cooldown 60 s' });
-    expect(say(race, 'a', '!boost').reason).toBe('cooldown 60 s');
-    race.cooldowns.delete('a');
+    expect(press('a', 'extension')).toEqual({ ok: false, reason: 'cooldown 30 s' });
+    race.globalCooldowns.magnetron = 0;
     expect(press('a', 'extension')).toEqual({ ok: false, reason: 'Magnetron already waiting' });
     ticks(race, 2 * TICK_HZ + 1); // it lands
-    race.cooldowns.delete('a');
+    race.globalCooldowns.magnetron = 0;
     expect(press('a', 'extension').ok).toBe(true);
     expect(race.settlements).toEqual([]); // nothing to settle
     race.chaos.delete('magnetron');
     expect(press('b', 'extension')).toEqual({ ok: false, reason: 'ignored' });
+  });
+
+  it('holds the Magnetron to its own 30 s global cooldown, for every viewer, redemptions and extension presses alike', () => {
+    const race = calm();
+    const press = (viewerId: string) => chat(race, { viewerId, name: viewerId, text: '!magnetron', via: 'extension' });
+    expect(say(race, 'a', '!boost').ok).toBe(true);
+    expect(press('a')).toEqual({ ok: true, reason: 'queued' }); // not held to the viewer's own cooldown
+    expect(redeem(race, 'b')).toEqual({ ok: false, reason: 'cooldown 30 s' });
+    expect(race.settlements).toEqual([{ reference: 'b', outcome: 'refunded' }]);
+    expect(teslaOn(race, race.racers[0]!).ok).toBe(true); // a Magnetron doesn't hold back a Tesla
+    ticks(race, 30 * TICK_HZ);
+    expect(redeem(race, 'c')).toEqual({ ok: true, reason: 'queued' });
+    expect(press('d')).toEqual({ ok: false, reason: 'cooldown 30 s' });
   });
 
   it('shows on the command board in the join window and ends the command list while racing, while switched on', () => {

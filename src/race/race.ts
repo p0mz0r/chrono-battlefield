@@ -1,6 +1,6 @@
 import { addTank, createField, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, random, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
 import { courseProgress, factoryCentre, factoryDoor, forkProgress, type Course } from './course.js';
-import { repairBridge, toggleBridge, type BridgeGrid } from './bridge.js';
+import { bridgeInProgress, repairBridge, tickBridges, toggleBridge, type BridgeAction, type BridgeGrid } from './bridge.js';
 
 // The headless race (#6 rules, #8 chat contract): plain data stepped by `tickRace`, no rendering.
 
@@ -23,8 +23,8 @@ const COMMANDS = {
 type Interaction = Exclude<keyof typeof COMMANDS, 'rhino'> | 'tesla';
 const verbs = Object.keys(COMMANDS).filter((verb): verb is Exclude<Interaction, 'tesla'> => verb !== 'rhino');
 const interactions: Interaction[] = [...verbs, 'tesla'];
-/** Seconds of viewer cooldown after the extension's Tesla button. */
-const TESLA_COOLDOWN = 45;
+/** Seconds of a reward's global cooldown (#251), after a Tesla strike or a Magnetron is accepted. */
+export const GLOBAL_COOLDOWN = 30;
 const label = (verb: keyof typeof COMMANDS) => `!${verb}${COMMANDS[verb].hint}`;
 
 export type Phase = 'idle' | 'join' | 'countdown' | 'racing' | 'results' | 'cancelled';
@@ -69,6 +69,7 @@ export const REWARDS: Partial<Record<Reward, { title: string; prompt: string; co
 };
 /** What a channel-point reward sets off: the Magnetron, a big event, or a Tesla strike, an instant audience interaction. */
 export type Reward = 'magnetron' | 'tesla';
+export const isReward = (action: string): action is Reward => Object.hasOwn(REWARDS, action);
 /** Whether race setup leaves `reward`'s event on: the Magnetron under Chaos, the Tesla strike under Audience interactions. */
 export const rewardOn = (race: Race, reward: Reward) => reward === 'tesla' ? race.enabled.has('tesla') : race.chaos.has(reward);
 /** Titles of the rewards paid events had before they became cheers only (#184): their redemptions are refunded. */
@@ -130,9 +131,9 @@ export interface Drone {
 
 /**
  * Magnetron tuning (#226): cells back along the ideal line it pulls its target (about 5 tank lengths), cells further
- * back it stands behind that landing, seconds the tank flies, and the viewer cooldown after the extension's free one.
+ * back it stands behind that landing, and seconds the tank flies.
  */
-export const MAGNETRON = { pull: 5, behind: 3, flight: 1, cooldown: 60 } as const;
+export const MAGNETRON = { pull: 5, behind: 3, flight: 1 } as const;
 
 /** Hype meter tuning (#107): points per accepted interaction, grace and drain in seconds, full, the armed spell, chat-wide events a race. */
 export const HYPE = { command: 1, redemption: 2, cheer: 3, grace: 5, drain: 2, full: 30, armed: 30, calls: 5, perRace: 2 } as const;
@@ -269,6 +270,8 @@ export interface Race {
   /** Interactions enabled for this race; setup can select a subset. */
   enabled: Set<Interaction>;
   cooldowns: Map<string, number>;
+  /** Race frame each reward's global cooldown (#251) ends: one for everyone, set off by a redemption or the extension. */
+  globalCooldowns: Record<Reward, number>;
   /** Visible lines, newest last: who did what to which tank, and failures with their reason. */
   feed: string[];
   feedUntil: Map<string, number>;
@@ -289,6 +292,8 @@ export interface Race {
    */
   teslas: { by: string; target: Racer; reference: string | undefined; x: number; y: number; arrives: number }[];
   bridgeGrid: BridgeGrid | undefined;
+  bridgeActions: BridgeAction[];
+  bridgeEntries: Map<Tank, Spot>;
   /** The event queue, playing turn first. */
   queue: Turn[];
   /** Race frame the next big event's turn may come on. */
@@ -335,7 +340,7 @@ const bridgesOf = ({ grid }: Course) => 'bridge' in grid && 'bridges' in grid ? 
 /** A race on `course`, driving on its grid (the battlefield with its war factories standing). */
 export function createRace(course: Course, seed: number): Race {
   const bridgeGrid = bridgesOf(course);
-  return { course, field: createField(course.grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
+  return { course, field: createField(course.grid, seed), seed, phase: 'idle', paused: false, trial: false, racers: [], timer: 0, frame: 0, finishFrames: 0, results: [], enabled: new Set(interactions.filter((verb) => verb !== 'bridge' || (bridgeGrid && course.file.bridges.length))), cooldowns: new Map(), globalCooldowns: { magnetron: 0, tesla: 0 }, feed: [], feedUntil: new Map(), sounds: [], missiles: [], v3s: [], teslas: [], lastHit: undefined, lastHitBy: undefined, lastHitFrame: -1, bridgeGrid, bridgeActions: [], bridgeEntries: new Map(), queue: [], nextEventAt: 0, landed: undefined, settlements: [], hype: emptyHype(), chatWide: 0, chaos: new Set(CHAOS), carried: [], radiation: [], drones: [], factoryNext: [], chatLog: [] };
 }
 
 export function commandList(race: Race): string[] {
@@ -378,6 +383,7 @@ export function openJoinWindow(race: Race, { joinSeconds = 90, finishSeconds = 6
   Object.assign(race, { phase: 'join', paused: false, trial: false, racers: [], timer: joinSeconds * TICK_HZ, frame: 0, finishFrames: finishSeconds * TICK_HZ, results: [] });
   race.field.tanks.length = 0;
   race.cooldowns.clear();
+  race.globalCooldowns = { magnetron: 0, tesla: 0 };
   race.feed.length = 0;
   race.sounds.length = 0;
   race.feedUntil.clear();
@@ -387,6 +393,8 @@ export function openJoinWindow(race: Race, { joinSeconds = 90, finishSeconds = 6
   race.lastHitFrame = -1;
   race.v3s.length = 0;
   race.teslas.length = 0;
+  race.bridgeActions.length = 0;
+  race.bridgeEntries.clear();
   race.queue.length = 0;
   race.nextEventAt = 0;
   race.landed = undefined;
@@ -431,23 +439,24 @@ export function chat(race: Race, line: ChatLine): ChatResult {
   if (race.phase !== 'racing' || !race.enabled.has(verb)) return IGNORED;
   if ((verb === 'shield' && words.length !== 1) || (verb === 'bridge' && words.length !== 2) || (verb === 'v3' && words[1] && !['back', 'fwd'].includes(words[1])) || (verb !== 'shield' && words.length > 2)) return IGNORED;
   const reject = (reason: string) => rejectLine(race, line, reason);
+  if (verb === 'bridge' && bridgeInProgress(race, words[1])) return IGNORED;
   const cooling = cooldownLeft(race, line);
   if (cooling) return cooling;
   if (verb === 'bridge') {
     const result = toggleBridge(race, words[1]);
-    if (!result.ok) return reject(result.reason);
+    if (!result.ok) return result.reason === 'ignored' ? result : reject(result.reason);
     race.cooldowns.set(line.viewerId, race.frame + COMMANDS.bridge.cooldown * TICK_HZ);
-    const destroyed = result.reason.endsWith('destroyed');
-    race.sounds.push(destroyed ? 'bridgeCollapse' : 'bridgeRepair');
-    post(race, `${line.name} ${destroyed ? 'destroyed' : 'repaired'} bridge ${words[1]!.toUpperCase()}`);
+    const repair = race.bridgeActions.at(-1)!.repair;
+    post(race, `${line.name} sent ${repair ? 'an Engineer' : 'Crazy Ivan'} to bridge ${words[1]!.toUpperCase()}`);
     addHype(race, HYPE.command);
     return result;
   }
   let target: Racer | undefined;
   let named = false;
-  if (verb === 'shield' || verb === 'v3') {
-    target = race.racers.find((r) => r.viewerId === line.viewerId && r.finishedAt === undefined);
-    if (!target) return reject('not a racing racer');
+  const own = race.racers.find((r) => r.viewerId === line.viewerId);
+  if (verb === 'shield' || verb === 'v3' || (verb === 'boost' && !words[1] && own && own.finishedAt === undefined)) {
+    target = own;
+    if (!target || target.finishedAt !== undefined) return reject('not a racing racer');
   } else if (words[1]) {
     named = true;
     const name = words[1].replace(/^@/, '');
@@ -492,19 +501,23 @@ function rejectLine(race: Race, line: ChatLine, reason: string): ChatResult {
   return { ok: false, reason };
 }
 
-/** The bounce while the viewer's cooldown runs, if it does. */
-function cooldownLeft(race: Race, line: ChatLine): ChatResult | undefined {
-  const left = (race.cooldowns.get(line.viewerId) ?? 0) - race.frame;
-  return left > 0 ? rejectLine(race, line, `cooldown ${Math.ceil(left / TICK_HZ)} s`) : undefined;
+/** Seconds left of `reward`'s global cooldown, 0 when it isn't running. */
+export const globalCooldown = (race: Race, reward: Reward) => Math.max(0, Math.ceil((race.globalCooldowns[reward] - race.frame) / TICK_HZ));
+const startGlobalCooldown = (race: Race, reward: Reward) => { race.globalCooldowns[reward] = race.frame + GLOBAL_COOLDOWN * TICK_HZ; };
+
+/** The bounce while the viewer's cooldown runs, or `reward`'s global cooldown in its place, if it does. */
+function cooldownLeft(race: Race, line: ChatLine, reward?: Reward): ChatResult | undefined {
+  const left = reward ? globalCooldown(race, reward) : Math.ceil(((race.cooldowns.get(line.viewerId) ?? 0) - race.frame) / TICK_HZ);
+  return left > 0 ? rejectLine(race, line, `cooldown ${left} s`) : undefined;
 }
 
-/** The Twitch extension's free Magnetron button (#226): queued like a redemption, held to the viewer cooldown, one waiting per viewer. */
+/** The Twitch extension's free Magnetron button (#226): queued like a redemption, held to the global cooldown, one waiting per viewer. */
 function freeMagnetron(race: Race, line: ChatLine): ChatResult {
   if (race.phase !== 'racing' || !race.chaos.has('magnetron')) return IGNORED;
-  const cooling = cooldownLeft(race, line);
+  const cooling = cooldownLeft(race, line, 'magnetron');
   if (cooling) return cooling;
   if (race.queue.some((t) => t.event === 'magnetron' && t.viewerId === line.viewerId)) return rejectLine(race, line, 'Magnetron already waiting');
-  race.cooldowns.set(line.viewerId, race.frame + MAGNETRON.cooldown * TICK_HZ);
+  startGlobalCooldown(race, 'magnetron');
   race.queue.push(newTurn('magnetron', line.viewerId, line.name));
   addHype(race, HYPE.command);
   return { ok: true, reason: 'queued' };
@@ -525,21 +538,24 @@ function teslaStrike(race: Race, by: string, reference?: string): Racer | undefi
   return target;
 }
 
-/** The Twitch extension's free Tesla button (#249): a strike held to the viewer cooldown, though chat can't type it. */
+/** The Twitch extension's free Tesla button (#249): a strike held to the global cooldown, though chat can't type it. */
 function freeTesla(race: Race, line: ChatLine): ChatResult {
   if (race.phase !== 'racing' || !race.enabled.has('tesla')) return IGNORED;
-  const cooling = cooldownLeft(race, line);
+  const cooling = cooldownLeft(race, line, 'tesla');
   if (cooling) return cooling;
   const target = teslaStrike(race, line.name);
   if (!target) return rejectLine(race, line, 'no target available');
-  race.cooldowns.set(line.viewerId, race.frame + TESLA_COOLDOWN * TICK_HZ);
+  startGlobalCooldown(race, 'tesla');
   addHype(race, HYPE.command);
   return { ok: true, reason: `tesla ${target.name}` };
 }
 
-/** Seconds a viewer's cooldown runs after `result` of their `verb`: the command's own after a success, what a cooldown bounce says is left. */
+/**
+ * Seconds a cooldown runs after `result` of a viewer's `verb`: the command's own after a success, the global one after a
+ * Tesla or Magnetron, what a cooldown bounce says is left.
+ */
 export function cooldownAfter(verb: Interaction | 'magnetron', { ok, reason }: ChatResult): number {
-  return ok ? verb === 'magnetron' ? MAGNETRON.cooldown : verb === 'tesla' ? TESLA_COOLDOWN : COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
+  return ok ? isReward(verb) ? GLOBAL_COOLDOWN : COMMANDS[verb].cooldown : Number(/^cooldown (\d+) s$/.exec(reason)?.[1] ?? 0);
 }
 
 /** `!nuke` while armed: free, and each viewer counts once per armed spell. */
@@ -581,6 +597,14 @@ export function paid(race: Race, line: PaidLine): ChatResult {
     settle(race, line.reference, 'refunded');
     return { ok: false, reason: 'not racing' };
   }
+  if (line.event === 'magnetron') {
+    const left = globalCooldown(race, 'magnetron');
+    if (left) {
+      settle(race, line.reference, 'refunded');
+      return { ok: false, reason: `cooldown ${left} s` };
+    }
+    startGlobalCooldown(race, 'magnetron');
+  }
   // Behind the one playing, a waiting nuke and earlier cheers; redemptions just go last.
   const at = cheer ? race.queue.findIndex((t) => t.lands === undefined && t.event !== 'nuke' && !t.cheer) : -1;
   race.queue.splice(at < 0 ? race.queue.length : at, 0, turn);
@@ -588,13 +612,16 @@ export function paid(race: Race, line: PaidLine): ChatResult {
   return { ok: true, reason: 'queued' };
 }
 
-/** A Tesla redemption (#249): strikes straight away, no turn to wait; refunded when switched off, outside a race or with no target. */
+/** A Tesla redemption (#249): strikes straight away, no turn to wait; refunded when switched off, outside a race, cooling down or with no target. */
 function redeemTesla(race: Race, line: PaidLine): ChatResult {
   const refund = (reason: string) => { settle(race, line.reference, 'refunded'); return { ok: false, reason }; };
   if (!race.enabled.has('tesla')) return refund('switched off');
   if (race.phase !== 'racing' || race.trial) return refund('not racing');
+  const left = globalCooldown(race, 'tesla');
+  if (left) return refund(`cooldown ${left} s`);
   const target = teslaStrike(race, line.name, line.reference);
   if (!target) return refund('no target available');
+  startGlobalCooldown(race, 'tesla');
   addHype(race, HYPE.redemption);
   return { ok: true, reason: `tesla ${target.name}` };
 }
@@ -1044,6 +1071,7 @@ export function stopRace(race: Race): void {
  * race if a cheer did; a Kirov already bombing posts its line. A redeemed Tesla strike still charging is refunded too.
  */
 function refundQueue(race: Race): void {
+  race.bridgeActions.length = 0;
   for (const strike of race.teslas) { settle(race, strike.reference, 'refunded'); strike.reference = undefined; }
   for (const turn of race.queue.splice(0)) {
     if (turn.cheer) carry(race, turn);
@@ -1071,6 +1099,7 @@ const near = (tank: Tank, c: Cell) => !tank.cell.deck && Math.hypot(tank.x / 256
 function drive(race: Race) {
   const { course, field } = race;
   race.frame++;
+  tickBridges(race);
   for (const r of race.racers) if (r.bot && r.finishedAt === undefined && race.frame >= r.botNext) {
     if (r.botV3Next && race.enabled.has('v3')) launchV3(race, r, random(field) < 0.5);
     else if (!r.botV3Next && race.enabled.has('shield')) shield(race, r, r.name);

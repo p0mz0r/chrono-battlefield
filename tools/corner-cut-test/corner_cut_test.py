@@ -293,7 +293,7 @@ Multi2=3
 """
 
 
-def run(video, map_text=None, record_s=RECORD_S):
+def run(video, map_text=None, record_s=RECORD_S, mute=True):
     ra2 = os.environ["RA2_DIR"]
     # The CnCNet client owns these; put them back after the game exits.
     touched = {"spawn.ini": SPAWN_INI, "spawnmap.ini": map_text or build_map()}
@@ -309,6 +309,10 @@ def run(video, map_text=None, record_s=RECORD_S):
                 ("RA2MD.ini", "ScreenWidth=1024", "ScreenWidth=1920"),
                 ("RA2MD.ini", "ScreenHeight=768", "ScreenHeight=1080"),
                 ("ddraw.ini", "windowed=False", "windowed=True")]
+    if mute:  # test runs shouldn't play sound, music, or voices
+        windowed += [("RA2MD.ini", "SoundVolume=0.700000", "SoundVolume=0.000000"),
+                     ("RA2MD.ini", "VoiceVolume=0.800000", "VoiceVolume=0.000000"),
+                     ("RA2MD.ini", "ScoreVolume=0.600000", "ScoreVolume=0.000000")]
     for name, old, new in windowed:
         path = os.path.join(ra2, name)
         if path not in backups:
@@ -321,10 +325,11 @@ def run(video, map_text=None, record_s=RECORD_S):
         game = subprocess.Popen('Syringe.exe -i=Ares.dll -i=CnCNet-Spawner.dll -i=Phobos.dll gamemd-spawn.exe '
                                 '--args="-SPAWN -LOG -CD -Include -Inheritance -RA2ModeSaveID=0x8d113b94"',
                                 cwd=ra2, executable=os.path.join(ra2, "Syringe.exe"))
-        # ponytail: grabs the desktop at (0,0), where cnc-ddraw puts the 1920x1080 window; find the
-        # window rect with user32 if it ever opens elsewhere.
+        # ponytail: grabs the 1920x1080 screen from (0,0), where cnc-ddraw puts the window; its frame
+        # pushes the game's bottom edge off screen. A larger area fails gdigrab and ends the run. Find
+        # the window rect with user32 if it ever opens elsewhere.
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "gdigrab", "-framerate", "10",
-                        "-offset_x", "0", "-offset_y", "0", "-video_size", "1926x1108", "-i", "desktop",
+                        "-offset_x", "0", "-offset_y", "0", "-video_size", "1920x1080", "-i", "desktop",
                         "-t", str(record_s), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                         os.path.abspath(video)])
         subprocess.run(["taskkill", "/IM", "gamemd-spawn.exe", "/F"])

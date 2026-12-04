@@ -6,6 +6,18 @@ release page show these sections.
 
 ## Unreleased
 
+- Shielded tanks now turn dark like RA2's Iron Curtain instead of showing a cyan ring, including while boosted.
+- **Boost:** A racer's bare !boost or Twitch extension Boost button now boosts their own tank while it is still racing. Once they finish, Boost picks a random tank again; naming a tank and viewer cooldowns work as before.
+- Bridges in play now show their B1, B2 and later command labels beside them, including while destroyed. Bridge commands now send a Crazy Ivan to plant a ticking bomb on a repair hut or an Engineer into a repair hut; tanks caught in the blast return to their entry end.
+
+## 0.3.1
+
+- **Courses:** 10 new courses in race setup, from short sprints to courses of several laps, with forks, war factories and bridges to destroy, on Westwood's maps and on five custom maps that come with their courses. They arrive in your courses folder with the update.
+
+## 0.3.0
+
+- **Courses with updates:** new courses in a release now arrive in your courses folder with the update, without downloading the zip again. When a release changes a course you already have, race setup lists it and asks: ticked ones replace your file, which is kept beside it as a .bak file.
+- **Tesla strike and Magnetron:** each now has a 30 s cooldown shared by the whole chat, started by a redemption or the Twitch extension's button alike. A redemption during it is refunded, and the extension's button shows the seconds left; with Twitch direct the reward is greyed out on Twitch until it ends. The extension's Tesla and Magnetron buttons no longer put the viewer on cooldown for their other interactions.
 - **Tesla strike:** now a channel-point reward instead of the free `!tesla` command, which chat can no longer type. A redemption strikes a random tank still racing, and is refunded if the strike can't go off. Between races the game asks its price (250 offered): Twitch direct creates it at that price, with Streamer.bot you make it by hand. It shows as `Channel points: Tesla` on the command list and under Channel points on the command board, and the Tesla switch in race setup turns it on or off. The Twitch extension's Tesla button still works.
 - **!missile and !v3:** the rocket now shows when the camera is zoomed out to the whole course, instead of shrinking to a few pixels.
 - **!missile:** the missile now comes from behind its target along the track and stuns every tank in its way, on the way to its target and as it flies on past it; a shield spares only its own tank.

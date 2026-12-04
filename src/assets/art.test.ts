@@ -3,7 +3,7 @@ import { describeInstall, readFromDir } from '../../test/install.js';
 import { mountTheater } from '../ra2/mount.js';
 import { IniFile, type Vfs } from '../ra2/index.js';
 import { MAX_TANKS } from '../race/race.js';
-import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank } from './rhino.js';
+import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderTank } from './rhino.js';
 
 const painted = (rgba: Uint8Array | Uint8ClampedArray) => rgba.some((v, i) => i % 4 === 3 && v > 0);
 
@@ -20,6 +20,14 @@ it('the Desolator stands facing its way, deploys over the last second before its
 describeInstall('interaction art from the install', () => {
   let vfs: Vfs;
   beforeAll(async () => { vfs = await mountTheater(readFromDir, 'temperate'); });
+
+  it.each(['ivan', 'engineer'] as const)('loads the bridge actor %s and its usable animation runs', (name) => {
+    const actor = prerenderBridgeActor(vfs, 'temperate', name);
+    expect(painted(actor.colorRgba)).toBe(true);
+    for (const state of Object.values(actor.sequence.states).filter((s) => s.count > 0)) {
+      expect(state.start + 7 * state.facingStride + state.count).toBeLessThanOrEqual(actor.frames.length);
+    }
+  });
 
   it.each(['ttnk', 'tele'])('prerenders the Tesla tank and the Magnetron (%s) like the Rhino: 32 hull and 32 turret facings', (unit) => {
     const tank = prerenderTank(vfs, 'temperate', unit);
