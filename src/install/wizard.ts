@@ -1,11 +1,11 @@
 // The setup wizard's steps (#161), as plain data, and what its checks read from Twitch: setup.ts draws them.
 import { HelixError, TWITCH_CLIENT_ID, type Fetch } from '../chat/twitchLogin.js';
 
-export type Step = 'install' | 'chat' | 'streamerbot' | 'twitch' | 'extension' | 'obs' | 'courses' | 'race' | 'keys' | 'trial';
+export type Step = 'welcome' | 'install' | 'chat' | 'streamerbot' | 'twitch' | 'extension' | 'obs' | 'courses' | 'race' | 'keys' | 'trial';
 
 /** The steps in order: the chat source's own step only for the source picked, then the Twitch extension's for either. */
 export const wizardSteps = (source: '' | 'streamerbot' | 'twitch'): Step[] =>
-  ['install', 'chat', ...source ? [source, 'extension' as const] : [], 'obs', 'courses', 'race', 'keys', 'trial'];
+  ['welcome', 'install', 'chat', ...source ? [source, 'extension' as const] : [], 'obs', 'courses', 'race', 'keys', 'trial'];
 
 /**
  * Whether setup opens by itself on the Twitch extension's step on this start: once, for an operator who finished setup

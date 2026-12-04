@@ -4,9 +4,9 @@ import { canLeave, EXTENSION_ID, opensOnExtension, overlaySlot, wizardSteps } fr
 
 describe('setup wizard', () => {
   it("shows the chat source step only for the source picked, then the Twitch extension's", () => {
-    expect(wizardSteps('')).toEqual(['install', 'chat', 'obs', 'courses', 'race', 'keys', 'trial']);
-    expect(wizardSteps('streamerbot')).toEqual(['install', 'chat', 'streamerbot', 'extension', 'obs', 'courses', 'race', 'keys', 'trial']);
-    expect(wizardSteps('twitch')).toEqual(['install', 'chat', 'twitch', 'extension', 'obs', 'courses', 'race', 'keys', 'trial']);
+    expect(wizardSteps('')).toEqual(['welcome', 'install', 'chat', 'obs', 'courses', 'race', 'keys', 'trial']);
+    expect(wizardSteps('streamerbot')).toEqual(['welcome', 'install', 'chat', 'streamerbot', 'extension', 'obs', 'courses', 'race', 'keys', 'trial']);
+    expect(wizardSteps('twitch')).toEqual(['welcome', 'install', 'chat', 'twitch', 'extension', 'obs', 'courses', 'race', 'keys', 'trial']);
   });
   it('moves on from the install, Streamer.bot and Twitch only once they work', () => {
     const fine = { installFound: true, chatOnline: true, twitchLogin: 'kane' };
@@ -15,6 +15,7 @@ describe('setup wizard', () => {
     expect(canLeave('streamerbot', { ...fine, chatOnline: undefined })).toBe(false);
     expect(canLeave('streamerbot', { ...fine, chatOnline: false })).toBe(false);
     expect(canLeave('twitch', { ...fine, twitchLogin: '' })).toBe(false);
+    expect(canLeave('welcome', { installFound: false, chatOnline: undefined, twitchLogin: '' })).toBe(true);
     expect(canLeave('chat', { installFound: false, chatOnline: undefined, twitchLogin: '' })).toBe(true);
     expect(canLeave('extension', { installFound: true, chatOnline: false, twitchLogin: '' })).toBe(true);
   });
