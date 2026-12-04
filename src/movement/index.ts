@@ -233,7 +233,9 @@ function makeWay(field: Field, tank: Tank, asker: Tank): void {
     const to = stepTo(grid, tank.cell, face);
     if (!to || holder(field, to, tank)) continue;
     // A ship only makes way where its whole hull turns and steps clear.
-    if (field.hull && (!sweepFits(grid, field.hull, tank.cell, tank.facing, face, STEPS[face]!) || hullBlocker(field, tank, [at(to, face)], true))) continue;
+    // Ships can't reverse, so never into a nook it can't sail on out of.
+    if (field.hull && (!sweepFits(grid, field.hull, tank.cell, tank.facing, face, STEPS[face]!) || hullBlocker(field, tank, [at(to, face)], true) ||
+      (tank.goal && !findRoute(grid, to, tank.goal, undefined, { hull: field.hull, facing: face * 8192 })))) continue;
     if (!avoid.some((a) => same(a, to))) {
       tank.path = [face];
       return;

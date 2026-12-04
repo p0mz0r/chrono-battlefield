@@ -1185,8 +1185,8 @@ function drive(race: Race) {
     }
     r.progress = r.fork ? forkProgress(course, r.fork.from, tank.x / 256, tank.y / 256) : courseProgress(course, tank.x / 256, tank.y / 256, r.next);
     // A ship finishes as soon as its bow tip touches the finish area; a tank once it stands in it.
-    const tip = field.hull ? bow(field.hull, poseOf(tank)) : { x: tank.cell.x, y: tank.cell.y };
-    if (r.next === course.waypoints.length && !tank.cell.deck && course.finishArea.has(Math.floor(tip.y) * field.grid.width + Math.floor(tip.x))) {
+    const tip = field.hull ? bow(field.hull, poseOf(tank)) : { x: tank.cell.x, y: tank.cell.y }, tx = Math.floor(tip.x), ty = Math.floor(tip.y);
+    if (r.next === course.waypoints.length && !tank.cell.deck && tx >= 0 && tx < field.grid.width && course.finishArea.has(ty * field.grid.width + tx)) {
       r.finishedAt = race.frame;
       r.progress = course.length;
       field.tanks.splice(field.tanks.indexOf(tank), 1); // the tank leaves the battlefield

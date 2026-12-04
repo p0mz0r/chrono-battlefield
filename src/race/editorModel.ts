@@ -155,6 +155,7 @@ function shipErrors(course: Course, map: CellGrid): string[] {
   lastShipCheck = { map, key, errors };
   return errors;
 }
+// ponytail: remembers one result; key by map too if the editor ever inspects two maps at once.
 let lastShipCheck: { map: CellGrid; key: string; errors: string[] } | undefined;
 
 /** Undo history of draft snapshots; typing in one text field is one step, not one per key. */

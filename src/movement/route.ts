@@ -152,7 +152,8 @@ export function findRoute(g: CellGrid, from: Spot, to: Cell, price?: (spot: numb
   let seq = 0;
   const spotOf = (s: number): Spot => { const c = Math.floor(s / k) >> 1; return { x: c % w, y: Math.floor(c / w), deck: (Math.floor(s / k) & 1) === 1 }; };
   // A ship's heuristic is a tank's exact travel time to `to` (a ship takes a subset of a tank's steps, plus turns),
-  // weighted 1.5: routes at most that much longer, found in a fraction of the search over cells × headings.
+  // weighted 1.5: found in a fraction of the search over cells × headings.
+  // ponytail: routes up to 1.5× the shortest (seen ≤ 3 % on Tsunami); lower the weight if ships visibly wander.
   const toGo = ship && travelTimes(g, to);
   const h = (s: Spot) => {
     if (toGo) return toGo[spotIndex(g, s)]!;
