@@ -14,7 +14,7 @@ import { sequenceFrame } from './ra2/render/sequence.js';
 import { desolatorFrame, SHIP_FOOTPRINT_PX } from './assets/rhino.js';
 import { loadSounds, SHIP_CUES } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
-import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type LinePoint } from './race/course.js';
+import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type CourseObstacle, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
 import { bridgeLabels, mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
@@ -191,6 +191,28 @@ async function main() {
     world.addChild(sprite);
     depth.set(`${chunk.x},${chunk.y}`, depthTexture(decoded[i]![1]));
   });
+  // Course obstacles are terrain laid on the water: over the battlefield's tiles, under everything else; the editor redraws them.
+  // ponytail: not depth-sorted, so a ship sailing just north of a moored boat draws over its superstructure; sort boats among the
+  // ships if that shows on stream (hull clearance keeps them apart, so only the overlap of art is wrong).
+  const obstacleTex = Object.fromEntries(await Promise.all(Object.entries(battlefield.obstacleImages).map(async ([kind, facings]) =>
+    [kind, await Promise.all(facings.map((img) => blobTexture(img.image)))] as const)));
+  const obstacleLayer = new Container();
+  world.addChild(obstacleLayer);
+  let shownObstacles = '';
+  const drawObstacles = (obstacles: CourseObstacle[]) => {
+    const key = JSON.stringify(obstacles);
+    if (key === shownObstacles) return;
+    shownObstacles = key;
+    for (const old of obstacleLayer.removeChildren()) old.destroy();
+    for (const { kind, at: [x, y], facing = 0 } of obstacles) {
+      const img = battlefield.obstacleImages[kind]?.[facing], tex = obstacleTex[kind]?.[facing];
+      if (!img || !tex || x >= grid.width || y >= grid.height) continue; // the editor lists it as invalid
+      const p = toScreen(x, y, level(x, y)), sprite = new Sprite(tex);
+      sprite.position.set(p.x + img.x, p.y + img.y);
+      obstacleLayer.addChild(sprite);
+    }
+  };
+  drawObstacles(course.file.obstacles ?? []);
   // The finish area, chequered.
   const finish = new Graphics({ label: 'finish-area' }); // the editor redraws it as the finish moves
   for (const i of course.finishArea) {
@@ -719,7 +741,7 @@ async function main() {
 
   const loadMs = Math.round(performance.now() - started);
   document.body.dataset.load = `${loadMs},${cached ? 'cached' : 'imported'}`;
-  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; }, sounds, speed, {
+  if (edit) (await import('./race/editor.js')).mountEditor(app, world, grid, mapBytes, file!, toScreen, params.has('map') ? '' : Object.entries(COURSES).find(([, c]) => c === file)![0].replace(/^.*\/|\.json$/g, ''), race, (cells) => { editorFactories = cells; }, drawObstacles, sounds, speed, {
     key: (key) => {
       if (key === 'camera' && editorFrame) return leaveDirector();
       if (!editorFrame) { editorFrame = { scale: world.scale.x, x: world.position.x, y: world.position.y }; cameraMode = 'director'; }

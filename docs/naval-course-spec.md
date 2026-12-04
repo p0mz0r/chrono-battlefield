@@ -57,8 +57,8 @@ Requirements:
 
 - The course maker places **course obstacles** in the editor, and they are saved in the course file. They belong to that course only: the imported battlefield is unchanged, and different courses on one battlefield can lay them out differently.
 - Obstacles stay fixed for the whole race. No audience interaction changes them.
-- Kinds: a few small island presets assembled from the current theater's shoreline and land tiles, and the USS Arizona wreck on temperate battlefields only. No invented rocks, no ice floes, no dead tanker.
-- Blocked cells match the real terrain: land and beach block, water stays open. The Arizona's 3×6 template blocks only its local cells `(0,3)`, `(1,3)` and `(2,3)`.
+- Kinds: a few small island presets assembled from the current theater's shoreline and land tiles, the USS Arizona wreck on temperate battlefields only, and moored civilian boats (the stock Cruise Ship, Tug Boat and Coast Guard Boat in the neutral grey, turned to any of 8 facings) on any battlefield with water. No invented rocks, no ice floes, no dead tanker. *(Boats were added by the owner on [#289](https://github.com/p0mz0r/chrono-battlefield/issues/289): the install has no water rocks.)*
+- Blocked cells match the real terrain: land and beach block, water stays open. The Arizona's 3×6 template blocks only its local cells `(0,3)`, `(1,3)` and `(2,3)`. A moored boat blocks the cells under its hull, a capsule measured from its model at the racing Destroyer's scale; it never moves and can't be hit.
 - The battlefield's own scenery keeps its own terrain rules. Naval shipyards are hazards, not obstacles.
 
 Left to planning: designing and visually checking the island presets per theater.

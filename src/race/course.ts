@@ -31,7 +31,15 @@ export interface CourseFile {
   factories?: XY[];
   /** Land (tanks) or naval (ships, water only). Missing means land, so the editor writes it only for a naval course. */
   type?: 'land' | 'naval';
+  /** Course obstacles, on a naval course only. Missing means none. */
+  obstacles?: CourseObstacle[];
 }
+
+/**
+ * A course obstacle (#289): a kind from the battlefield's `grid.obstacles`, the cell it is placed at (a template's north
+ * cell, a boat's centre) and, for a boat, its facing in eighths of a turn clockwise from north (missing means 0).
+ */
+export interface CourseObstacle { kind: string; at: XY; facing?: number }
 
 /** A course's file name: `courses/<slug>.json`. */
 export const courseSlug = (name: string) => name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -56,6 +64,8 @@ export function isCourseFile(file: unknown): file is CourseFile {
       new Set(f.forks.map((fork) => fork.from)).size === f.forks.length)) &&
     (f.type === undefined || f.type === 'land' || f.type === 'naval') &&
     (f.factories === undefined || (Array.isArray(f.factories) && f.factories.every(cell))) &&
+    (f.obstacles === undefined || (Array.isArray(f.obstacles) && f.obstacles.every((o) => o && typeof o === 'object' && typeof o.kind === 'string' && cell(o.at) &&
+      (o.facing === undefined || (Number.isInteger(o.facing) && o.facing >= 0 && o.facing < 8))))) &&
     f.laps.every((lap) => lap && typeof lap === 'object' && ['from', 'to', 'count'].every((key) => Number.isInteger((lap as Record<string, unknown>)[key])));
 }
 
@@ -80,12 +90,12 @@ export interface Course {
   length: number;
   /** War factories: the north cell of each one's foundation. */
   factories: Cell[];
-  /** The battlefield grid the race drives on: the map's (its naval grid on a naval course), with every war factory's foundation blocked. */
+  /** The battlefield grid the race drives on: the map's (its naval grid on a naval course), with every war factory's foundation and obstacle's blocked cells blocked. */
   grid: CellGrid;
 }
 
 /** A grid that may carry a battlefield's `Float=` speeds; a naval course needs them. */
-export type MapGrid = CellGrid & Partial<Pick<BattlefieldGrid, 'float'>>;
+export type MapGrid = CellGrid & Partial<Pick<BattlefieldGrid, 'float' | 'obstacles'>>;
 
 /** The grid every tank or ship in a race on `file` drives: the battlefield's own, or its naval grid on a naval course. */
 export function courseGrid<G extends MapGrid>(file: Pick<CourseFile, 'name' | 'type'>, grid: G): G {
@@ -102,6 +112,18 @@ export const factoryCentre = (f: Cell) => ({ x: f.x + FACTORY_SIZE[0] / 2, y: f.
 export const factoryDoor = (f: Cell): Spot => ({ x: f.x + FACTORY_SIZE[0], y: f.y + (FACTORY_SIZE[1] >> 1), deck: false });
 /** Ground cell indices of a war factory's foundation. */
 export const factoryCells = (grid: { width: number }, f: Cell) => Array.from({ length: FACTORY_SIZE[0] * FACTORY_SIZE[1] }, (_, i) => (f.y + Math.floor(i / FACTORY_SIZE[0])) * grid.width + f.x + i % FACTORY_SIZE[0]);
+
+/** Ground cell indices an obstacle covers and those of them it blocks; throws if the battlefield has no such kind or it leaves the map. */
+export function obstacleCells(grid: MapGrid, o: CourseObstacle): { covered: number[]; blocked: number[] } {
+  const kind = grid.obstacles?.[o.kind], footprint = kind?.footprints[o.facing ?? 0];
+  if (!kind || !footprint) throw new Error(`Obstacle "${o.kind}" isn't available on this battlefield${kind ? ' at that facing' : ''}`);
+  const index = ([dx, dy]: XY) => {
+    const x = o.at[0] + dx, y = o.at[1] + dy;
+    if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) throw new Error(`Obstacle "${kind.name}" at ${o.at[0]},${o.at[1]} doesn't fit on the map`);
+    return y * grid.width + x;
+  };
+  return { covered: footprint.cells.map(index), blocked: footprint.blocked.map(index) };
+}
 
 /** The facing a tank or ship starts on at start cell `c`: toward `first`, the first waypoint (or the finish). */
 export const startFacing = (c: Cell, first: Cell) => Math.round((Math.atan2(first.x - c.x, c.y - first.y) / (2 * Math.PI)) * 65536) & 0xffff;
@@ -129,13 +151,15 @@ function unroll(file: CourseFile): { points: Cell[]; sources: number[] } {
 export type LinePoint = { x: number; y: number; deck: boolean };
 
 /**
- * Loads a course over the grid imported from `mapBytes` (its naval grid on a naval course), its war factories' foundations blocked as buildings. Throws on a
- * hash mismatch or an unreachable leg.
+ * Loads a course over the grid imported from `mapBytes` (its naval grid on a naval course), its war factories' foundations blocked as buildings and
+ * its obstacles' land and beach as terrain. Throws on a hash mismatch, an obstacle the battlefield lacks or an unreachable leg.
  */
 export function loadCourse(file: CourseFile, mapBytes: Uint8Array, mapGrid: MapGrid): Course {
   const hash = mapHash(mapBytes);
   if (hash !== file.mapHash) throw new Error(`Course "${file.name}" is for another version of ${file.map}: map hash ${hash}, course expects ${file.mapHash}`);
-  const raced = courseGrid(file, mapGrid), factories = (file.factories ?? []).map(cell), grid = factories.length ? withFactories(raced, factories) : raced;
+  const raced = courseGrid(file, mapGrid), factories = (file.factories ?? []).map(cell);
+  const blockedCells = [...factories.flatMap((f) => factoryCells(raced, f)), ...(file.obstacles ?? []).flatMap((o) => obstacleCells(mapGrid, o).blocked)];
+  const grid = blockedCells.length ? withBlocked(raced, blockedCells) : raced;
   const { points: waypoints, sources } = unroll(file), finish = cell(file.finish), startGrid = file.startGrid.map(cell);
   // The ideal line through `points`, start grid cell 0 to the finish cell.
   const trace = (points: Cell[], start = startGrid[0]!) => {
@@ -173,10 +197,10 @@ export function loadCourse(file: CourseFile, mapBytes: Uint8Array, mapGrid: MapG
   return { file, grid, startGrid, waypoints, forks, finish, finishArea: finishAreaOf(grid, finish), factories, ...traced };
 }
 
-/** `grid` with each war factory's foundation blocked; every other array is shared, so a bridge going down shows in both. */
-function withFactories<G extends CellGrid>(grid: G, factories: Cell[]): G {
+/** `grid` with `cells` blocked; every other array is shared, so a bridge going down shows in both. */
+function withBlocked<G extends CellGrid>(grid: G, cells: number[]): G {
   const blocked = Array.from(grid.blocked);
-  for (const f of factories) for (const i of factoryCells(grid, f)) blocked[i] = true;
+  for (const i of cells) blocked[i] = true;
   return { ...grid, blocked };
 }
 

@@ -1,4 +1,5 @@
 import type { IsoTile, TmpTile } from '../ra2/index.js';
+import type { ObstacleKind } from './obstacles.js';
 import type { Stock } from './stock.js';
 
 export const LAND_TYPES = [
@@ -45,6 +46,8 @@ export interface CellGrid {
   /** Index into `bridges`, or -1. */
   bridge: number[];
   bridges: Bridge[];
+  /** Course obstacle kinds this battlefield's theater has, by id; set by the import. */
+  obstacles?: Record<string, ObstacleKind>;
 }
 
 // TMP per-cell terrain byte → land type (OpenRA's LegacyTilesetImporter; byte 10 "Beach" is shoreline water).
