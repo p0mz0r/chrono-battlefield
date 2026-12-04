@@ -43,9 +43,13 @@ const labels = (actions: Action[]) => actions.map((a) => `${TILES[a][0]} ${TILES
 /** A house colour from the snapshot, only if it is one: it lands in a style attribute. */
 const colour = (css: string) => /^#[0-9a-f]{6}$/i.test(css) ? css : '#fff';
 
+/** What a racer drives: a ship on a naval course, else a tank. */
+const vessel = (r: Rail) => 'naval' in r && r.naval ? 'ship' : 'tank';
+
 /** The rail as HTML: the strip and its hover card, or nothing. */
 function html(r: Rail): string {
   if (r.state === 'none') return '';
+  const craft = vessel(r);
   let strip: string, card: string;
   if (r.state === 'between') {
     strip = '<div class="tile"><b>RHINO</b><br><small>next race soon</small></div>';
@@ -53,7 +57,7 @@ function html(r: Rail): string {
   } else if (r.state === 'join') {
     strip = `<div class="tile"><big class="countdown">${r.countdown}</big><small>${r.field} of ${r.max}</small></div>${fail(r.failure)}${r.join ? tile('rhino') : ''}`;
     card = `<h3>Join window · ${r.countdown} s</h3><p>${r.field} of ${r.max} racers.</p>`
-      + (!r.join ? '<p>You have a tank in this race.</p>' : r.shared ? '<p>JOIN gets you a tank in this race.</p>' : share('Joining'));
+      + (!r.join ? `<p>You have a ${craft} in this race.</p>` : r.shared ? `<p>JOIN gets you a ${craft} in this race.</p>` : share('Joining'));
   } else {
     const { me, ownTank, randomTank, cooldown, bits } = r, progress = me?.finished ? 'finished' : `${me?.progress}%`;
     const place = me && `<big style="color:${colour(me.colour)}">P${me.place}</big>`;
@@ -66,8 +70,8 @@ function html(r: Rail): string {
     card = `<h3>${place ? `${place} of ${r.field} · ${progress}` : 'Race on'}</h3>`
       + (r.nuke ? '<p>☢ Nuke: the hype meter is armed.</p>' : '')
       + (cooldown ? `<p class="cd">${caption(cooldown).join(' ')} · next in ${seconds(cooldown)} s</p>` : '')
-      + (ownTank.length ? `<p>${labels(ownTank)}: your own tank.</p>` : '') + (randomTank.length ? `<p>${labels(randomTank)}: a random tank.</p>` : '')
-      + (r.magnetron ? `<p>${labels(['magnetron'])}: free, pulls a tank from the front half back through the air.</p>` : '')
+      + (ownTank.length ? `<p>${labels(ownTank)}: your own ${craft}.</p>` : '') + (randomTank.length ? `<p>${labels(randomTank)}: a random ${craft}.</p>` : '')
+      + (r.magnetron ? `<p>${labels(['magnetron'])}: free, pulls a ${craft} from the front half back through the air.</p>` : '')
       + (bits.length ? `<p>${bits.map((e) => `${PAID_TITLES[e]} ${CHEER_PRICES[e]}`).join(', ')} Bits: a big event for the whole race.</p>` : '')
       + (!r.shared && (r.nuke || randomTank.length || r.magnetron) ? share('Pressing') : '');
   }
@@ -81,18 +85,19 @@ const group = (title: string, buttons: string) => buttons && `<section><h4>${tit
 
 /** The phone view (#201): the rail's state as a stack of place card, failure line and grouped buttons. */
 function stack(r: Rail): string {
+  const craft = vessel(r);
   if (r.state === 'none') return idle("Rhino Race isn't running on this stream right now.");
   if (r.state === 'between') return idle('The next race opens here.');
   if (r.state === 'join') {
     return `<div class="place"><big class="countdown">${r.countdown}</big><span><b>Join window</b><br>${r.field} of ${r.max} racers</span></div>${fail(r.failure)}`
-      + (!r.join ? '<p>You have a tank in this race.</p>' : (r.shared ? '' : share('Joining')) + `<div class="row">${tile('rhino')}</div>`);
+      + (!r.join ? `<p>You have a ${craft} in this race.</p>` : (r.shared ? '' : share('Joining')) + `<div class="row">${tile('rhino')}</div>`);
   }
   const { me, ownTank, randomTank, cooldown } = r;
   const place = me ? `<big style="color:${colour(me.colour)}">P${me.place}</big><span><b>of ${r.field}</b><br>${me.finished ? 'finished' : `${me.progress}%`}</span>`
-    : `<big>RACE</big><span><b>on</b><br>${r.field} tanks</span>`;
+    : `<big>RACE</big><span><b>on</b><br>${r.field} ${craft}s</span>`;
   return `<div class="place">${place}</div>${fail(r.failure)}`
     + (cooldown ? `<div class="cooldown">${ring(cooldown)}<p>${cooldown.reward ? `${TILES[cooldown.reward][1]} is back for everyone` : 'Boost, Missile, Tesla, Magnetron, Shield and V3 are back'} when the ring closes.</p></div>` : '')
-    + group('Your tank', tiles(ownTank, r.back)) + group('A random tank', tiles([...randomTank, ...r.magnetron ? ['magnetron' as const] : []], r.back))
+    + group(`Your ${craft}`, tiles(ownTank, r.back)) + group(`A random ${craft}`, tiles([...randomTank, ...r.magnetron ? ['magnetron' as const] : []], r.back))
     + group('Big events', (r.nuke ? tile('nuke') : '') + r.bits.map(bitsTile).join(''))
     + (!r.shared && (r.nuke || randomTank.length || r.magnetron) ? share('Pressing') : '');
 }

@@ -16,7 +16,7 @@ function grid(rows: string[], kind: 'high' | 'low'): CellGrid {
     speed: Array.from(cells, (c) => c === '~' || (kind === 'high' && c === '=') ? 0 : 1),
     level: Array.from(cells, (c) => c === '.' && kind === 'high' ? 4 : 0), ramp: new Array(n).fill(0),
     blocked: new Array(n).fill(false), deck: Array.from(cells, (c) => (c === '=' || c === '+') && kind === 'high' ? 4 : -1),
-    bridge, bridges: [{ kind, cells: span }],
+    deckSpeed: 1, float: { speed: new Array(n).fill(0), deckSpeed: 0 }, bridge, bridges: [{ kind, cells: span }],
   };
 }
 

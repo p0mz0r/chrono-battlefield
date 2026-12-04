@@ -4,6 +4,9 @@
 #course-editor .dirty[hidden] { display: none; }
 #course-editor .map { color: var(--dim); }
 #course-editor .map b { color: var(--text); font-weight: 600; }
+#course-editor .type { display: flex; gap: 18px; }
+#course-editor .type label { display: flex; align-items: center; gap: 6px; color: var(--text); }
+#course-editor .type input { width: 16px; height: 16px; margin: 0; padding: 0; box-shadow: none; accent-color: var(--cyan); }
 #course-editor .row + .row, #course-editor .list + .row, #course-editor .laps + .row { margin-top: 8px; }
 #course-editor .tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
 #course-editor .tool { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 4px 9px; font-size: 13px; }

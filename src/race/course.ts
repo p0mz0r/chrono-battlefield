@@ -1,3 +1,4 @@
+import { navalGrid, type CellGrid as BattlefieldGrid } from '../battlefield/grid.js';
 import { drivable, findRoute, stepTo, type Cell, type CellGrid, type Spot } from '../movement/index.js';
 import { crc32 } from '../ra2/mix/crc.js';
 
@@ -28,6 +29,8 @@ export interface CourseFile {
   bridges: XY[];
   /** War factories (#207): the north (top-left) cell of each one's foundation. Missing in older files means none. */
   factories?: XY[];
+  /** Land (tanks) or naval (ships, water only). Missing means land, so the editor writes it only for a naval course. */
+  type?: 'land' | 'naval';
 }
 
 /** A course's file name: `courses/<slug>.json`. */
@@ -51,6 +54,7 @@ export function isCourseFile(file: unknown): file is CourseFile {
       (fork.weight === undefined || (Number.isInteger(fork.weight) && fork.weight >= 0 && fork.weight <= 100)) &&
       Array.isArray(fork.via) && fork.via.length > 0 && fork.via.every(cell)) &&
       new Set(f.forks.map((fork) => fork.from)).size === f.forks.length)) &&
+    (f.type === undefined || f.type === 'land' || f.type === 'naval') &&
     (f.factories === undefined || (Array.isArray(f.factories) && f.factories.every(cell))) &&
     f.laps.every((lap) => lap && typeof lap === 'object' && ['from', 'to', 'count'].every((key) => Number.isInteger((lap as Record<string, unknown>)[key])));
 }
@@ -76,8 +80,18 @@ export interface Course {
   length: number;
   /** War factories: the north cell of each one's foundation. */
   factories: Cell[];
-  /** The battlefield grid the race drives on: the map's, with every war factory's foundation blocked. */
+  /** The battlefield grid the race drives on: the map's (its naval grid on a naval course), with every war factory's foundation blocked. */
   grid: CellGrid;
+}
+
+/** A grid that may carry a battlefield's `Float=` speeds; a naval course needs them. */
+export type MapGrid = CellGrid & Partial<Pick<BattlefieldGrid, 'float'>>;
+
+/** The grid every tank or ship in a race on `file` drives: the battlefield's own, or its naval grid on a naval course. */
+export function courseGrid<G extends MapGrid>(file: Pick<CourseFile, 'name' | 'type'>, grid: G): G {
+  if (file.type !== 'naval') return grid;
+  if (!grid.float) throw new Error(`Course "${file.name}" is naval, but its battlefield has no water speeds`);
+  return navalGrid(grid as G & Pick<BattlefieldGrid, 'float'>);
 }
 
 /** A war factory's foundation in cells, x by y (artmd `[NAWEAP] Foundation=5x3`). */
@@ -112,13 +126,13 @@ function unroll(file: CourseFile): { points: Cell[]; sources: number[] } {
 export type LinePoint = { x: number; y: number; deck: boolean };
 
 /**
- * Loads a course over the grid imported from `mapBytes`, its war factories' foundations blocked as buildings. Throws on a
+ * Loads a course over the grid imported from `mapBytes` (its naval grid on a naval course), its war factories' foundations blocked as buildings. Throws on a
  * hash mismatch or an unreachable leg.
  */
-export function loadCourse(file: CourseFile, mapBytes: Uint8Array, mapGrid: CellGrid): Course {
+export function loadCourse(file: CourseFile, mapBytes: Uint8Array, mapGrid: MapGrid): Course {
   const hash = mapHash(mapBytes);
   if (hash !== file.mapHash) throw new Error(`Course "${file.name}" is for another version of ${file.map}: map hash ${hash}, course expects ${file.mapHash}`);
-  const factories = (file.factories ?? []).map(cell), grid = factories.length ? withFactories(mapGrid, factories) : mapGrid;
+  const raced = courseGrid(file, mapGrid), factories = (file.factories ?? []).map(cell), grid = factories.length ? withFactories(raced, factories) : raced;
   const { points: waypoints, sources } = unroll(file), finish = cell(file.finish), startGrid = file.startGrid.map(cell);
   // The ideal line through `points`, start grid cell 0 to the finish cell.
   const trace = (points: Cell[], start = startGrid[0]!) => {
