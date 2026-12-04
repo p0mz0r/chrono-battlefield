@@ -124,15 +124,20 @@ describeInstall('the naval grid on the install (#285)', () => {
 });
 
 describeInstall('course obstacles on the install (#289)', () => {
-  it('blocks only the Arizona wreck\'s row (0,3)–(2,3) of its 3×6 template, offered on temperate only, and islands on every theater with shores', async () => {
+  it('blocks only the Arizona wreck\'s row (0,3)–(2,3) of its 3×6 template, offered on temperate only, and islands and boats on every theater with water', async () => {
     const { grid, obstacleImages } = await importBattlefield(readFromDir, 'Tsunami.mmx');
-    const arizona = grid.obstacles!['arizona']!;
-    expect(arizona.cells).toHaveLength(18);
-    expect(arizona.blocked).toEqual([[0, 3], [1, 3], [2, 3]]);
-    expect(obstacleImages['arizona']!.width).toBeGreaterThan(0);
+    const [arizona] = grid.obstacles!['arizona']!.footprints;
+    expect(arizona!.cells).toHaveLength(18);
+    expect(arizona!.blocked).toEqual([[0, 3], [1, 3], [2, 3]]);
+    expect(obstacleImages['arizona']![0]!.width).toBeGreaterThan(0);
     // An island is all shoreline: its every cell is land or beach.
-    expect(grid.obstacles!['island-small']!.blocked).toHaveLength(16);
-    expect(Object.keys((await importBattlefield(readFromDir, 'HighExpR.yro')).grid.obstacles!)).toEqual(['island-small', 'island-long', 'island-tall']);
+    expect(grid.obstacles!['island-small']!.footprints[0]!.blocked).toHaveLength(16);
+    // A cruise ship is 3.1 cells long and 0.6 wide at the Destroyer's scale: centred on its cell and facing east, x -1.05 to 2.05.
+    const cruise = grid.obstacles!['cruise']!.footprints;
+    expect(cruise).toHaveLength(8);
+    expect([...cruise[2]!.blocked].sort((a, b) => a[0] - b[0])).toEqual([[-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0]]);
+    expect(obstacleImages['tug']).toHaveLength(8);
+    expect(Object.keys((await importBattlefield(readFromDir, 'HighExpR.yro')).grid.obstacles!)).toEqual(['island-small', 'island-long', 'island-tall', 'cruise', 'tug', 'cdest']);
     expect((await importBattlefield(readFromDir, 'MoonPatr.yro')).grid.obstacles).toEqual({});
   }, 60_000);
 });

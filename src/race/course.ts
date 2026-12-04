@@ -35,8 +35,11 @@ export interface CourseFile {
   obstacles?: CourseObstacle[];
 }
 
-/** A course obstacle (#289): a kind from the battlefield's `grid.obstacles` and its north (top-left) cell. */
-export interface CourseObstacle { kind: string; at: XY }
+/**
+ * A course obstacle (#289): a kind from the battlefield's `grid.obstacles`, the cell it is placed at (a template's north
+ * cell, a boat's centre) and, for a boat, its facing in eighths of a turn clockwise from north (missing means 0).
+ */
+export interface CourseObstacle { kind: string; at: XY; facing?: number }
 
 /** A course's file name: `courses/<slug>.json`. */
 export const courseSlug = (name: string) => name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -61,7 +64,8 @@ export function isCourseFile(file: unknown): file is CourseFile {
       new Set(f.forks.map((fork) => fork.from)).size === f.forks.length)) &&
     (f.type === undefined || f.type === 'land' || f.type === 'naval') &&
     (f.factories === undefined || (Array.isArray(f.factories) && f.factories.every(cell))) &&
-    (f.obstacles === undefined || (Array.isArray(f.obstacles) && f.obstacles.every((o) => o && typeof o === 'object' && typeof o.kind === 'string' && cell(o.at)))) &&
+    (f.obstacles === undefined || (Array.isArray(f.obstacles) && f.obstacles.every((o) => o && typeof o === 'object' && typeof o.kind === 'string' && cell(o.at) &&
+      (o.facing === undefined || (Number.isInteger(o.facing) && o.facing >= 0 && o.facing < 8))))) &&
     f.laps.every((lap) => lap && typeof lap === 'object' && ['from', 'to', 'count'].every((key) => Number.isInteger((lap as Record<string, unknown>)[key])));
 }
 
@@ -111,14 +115,14 @@ export const factoryCells = (grid: { width: number }, f: Cell) => Array.from({ l
 
 /** Ground cell indices an obstacle covers and those of them it blocks; throws if the battlefield has no such kind or it leaves the map. */
 export function obstacleCells(grid: MapGrid, o: CourseObstacle): { covered: number[]; blocked: number[] } {
-  const kind = grid.obstacles?.[o.kind];
-  if (!kind) throw new Error(`Obstacle "${o.kind}" isn't available on this battlefield`);
+  const kind = grid.obstacles?.[o.kind], footprint = kind?.footprints[o.facing ?? 0];
+  if (!kind || !footprint) throw new Error(`Obstacle "${o.kind}" isn't available on this battlefield${kind ? ' at that facing' : ''}`);
   const index = ([dx, dy]: XY) => {
     const x = o.at[0] + dx, y = o.at[1] + dy;
-    if (x >= grid.width || y >= grid.height) throw new Error(`Obstacle "${kind.name}" at ${o.at[0]},${o.at[1]} doesn't fit on the map`);
+    if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) throw new Error(`Obstacle "${kind.name}" at ${o.at[0]},${o.at[1]} doesn't fit on the map`);
     return y * grid.width + x;
   };
-  return { covered: kind.cells.map(index), blocked: kind.blocked.map(index) };
+  return { covered: footprint.cells.map(index), blocked: footprint.blocked.map(index) };
 }
 
 /** The facing a tank or ship starts on at start cell `c`: toward `first`, the first waypoint (or the finish). */

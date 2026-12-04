@@ -338,7 +338,7 @@ A course raced by Allied Destroyers on water only; land and beach are impassable
 _Avoid_: Naval mode, game mode, sea course
 
 **Course obstacle**:
-An island or wreck the course maker places on a naval course to shape the water ships can sail through. It belongs to that course and stays fixed throughout a race, separate from the battlefield's own scenery and naval shipyards.
+An island, wreck or moored civilian boat the course maker places on a naval course to shape the water ships can sail through. A moored boat never moves and nothing can hit or sink it. It belongs to that course and stays fixed throughout a race, separate from the battlefield's own scenery and naval shipyards.
 _Avoid_: Hazard, buoy gate
 
 **Course file**:

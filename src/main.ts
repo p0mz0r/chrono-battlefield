@@ -192,8 +192,10 @@ async function main() {
     depth.set(`${chunk.x},${chunk.y}`, depthTexture(decoded[i]![1]));
   });
   // Course obstacles are terrain laid on the water: over the battlefield's tiles, under everything else; the editor redraws them.
-  // ponytail: not in the terrain depth chunks, so nothing hides behind one; flat islands and a sunk wreck have nothing to hide behind.
-  const obstacleTex = Object.fromEntries(await Promise.all(Object.entries(battlefield.obstacleImages).map(async ([kind, img]) => [kind, await blobTexture(img.image)] as const)));
+  // ponytail: not depth-sorted, so a ship sailing just north of a moored boat draws over its superstructure; sort boats among the
+  // ships if that shows on stream (hull clearance keeps them apart, so only the overlap of art is wrong).
+  const obstacleTex = Object.fromEntries(await Promise.all(Object.entries(battlefield.obstacleImages).map(async ([kind, facings]) =>
+    [kind, await Promise.all(facings.map((img) => blobTexture(img.image)))] as const)));
   const obstacleLayer = new Container();
   world.addChild(obstacleLayer);
   let shownObstacles = '';
@@ -202,8 +204,8 @@ async function main() {
     if (key === shownObstacles) return;
     shownObstacles = key;
     for (const old of obstacleLayer.removeChildren()) old.destroy();
-    for (const { kind, at: [x, y] } of obstacles) {
-      const img = battlefield.obstacleImages[kind], tex = obstacleTex[kind];
+    for (const { kind, at: [x, y], facing = 0 } of obstacles) {
+      const img = battlefield.obstacleImages[kind]?.[facing], tex = obstacleTex[kind]?.[facing];
       if (!img || !tex || x >= grid.width || y >= grid.height) continue; // the editor lists it as invalid
       const p = toScreen(x, y, level(x, y)), sprite = new Sprite(tex);
       sprite.position.set(p.x + img.x, p.y + img.y);

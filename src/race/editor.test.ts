@@ -216,9 +216,14 @@ describe('course obstacles (#289)', () => {
       blocked: Array(N * N).fill(false), deck: Array(N * N).fill(-1), float: { speed: Array(N * N).fill(1), deckSpeed: 0 }, bridge: Array(N * N).fill(-1), bridges: [] };
     for (let y = 0; y < N; y++) if (y < 18 || y > 21) g.blocked[y * N + 20] = true;
     g.obstacles = {
-      reef: { name: 'Reef', cells: [[0, 0], [1, 0], [0, 1], [1, 1]], blocked: [[0, 0], [1, 0], [0, 1], [1, 1]] },
-      bar: { name: 'Bar', cells: [[0, 0], [0, 1], [0, 2], [0, 3]], blocked: [[0, 0], [0, 1], [0, 2], [0, 3]] },
-      arizona: { name: 'USS Arizona wreck', cells: Array.from({ length: 18 }, (_, i) => [i % 3, Math.floor(i / 3)] as [number, number]), blocked: [[0, 3], [1, 3], [2, 3]] },
+      reef: { name: 'Reef', footprints: [{ cells: [[0, 0], [1, 0], [0, 1], [1, 1]], blocked: [[0, 0], [1, 0], [0, 1], [1, 1]] }] },
+      bar: { name: 'Bar', footprints: [{ cells: [[0, 0], [0, 1], [0, 2], [0, 3]], blocked: [[0, 0], [0, 1], [0, 2], [0, 3]] }] },
+      arizona: { name: 'USS Arizona wreck', footprints: [{ cells: Array.from({ length: 18 }, (_, i) => [i % 3, Math.floor(i / 3)] as [number, number]), blocked: [[0, 3], [1, 3], [2, 3]] }] },
+      // A three-cell boat about its centre cell: along y facing north (0), along x facing east (2).
+      barge: { name: 'Barge', footprints: Array.from({ length: 8 }, (_, f) => {
+        const line: [number, number][] = f % 4 === 2 ? [[-1, 0], [0, 0], [1, 0]] : [[0, -1], [0, 0], [0, 1]];
+        return { cells: line, blocked: line };
+      }) },
     };
     return g;
   };
@@ -243,6 +248,16 @@ describe('course obstacles (#289)', () => {
   it('fails validation when an obstacle cuts every route to the finish', () => {
     expect(inspectCourse(across([]), bytes, sea()).errors).toEqual([]);
     expect(inspectCourse(across([{ kind: 'bar', at: [20, 18] }]), bytes, sea()).errors).toEqual([`Course "Loop": 34,34 can't be reached from 2,3`]);
+  });
+
+  it('lays a moored boat\'s hull along its facing', () => {
+    const blockedOff = (facing: number) => {
+      const { course, errors } = inspectCourse(across([{ kind: 'barge', at: [30, 30], facing }]), bytes, sea());
+      expect(errors).toEqual([]);
+      return Array.from(course!.grid.blocked).flatMap((b, i) => b && i % N !== 20 ? [[i % N, Math.floor(i / N)]] : []);
+    };
+    expect(blockedOff(0)).toEqual([[30, 29], [30, 30], [30, 31]]);
+    expect(blockedOff(2)).toEqual([[29, 30], [30, 30], [31, 30]]);
   });
 
   it('keeps obstacles off a land course', () => {

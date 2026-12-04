@@ -80,16 +80,17 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   const half = [FACTORY_SIZE[0] >> 1, FACTORY_SIZE[1] >> 1] as const;
   const factoryAt = (p: [number, number]): [number, number] => [Math.max(0, p[0] - half[0]), Math.max(0, p[1] - half[1])];
   const middle = (f: [number, number]): [number, number] => [f[0] + half[0], f[1] + half[1]];
-  // An obstacle too is placed and dragged by its middle cell; the course file keeps its north cell. Kinds the theater lacks offer nothing.
+  // An obstacle too is placed and dragged by its middle cell; the course file keeps the cell its footprint is laid from. Kinds the theater lacks offer nothing.
   const kinds = grid.obstacles ?? {}, kindSelect = $<HTMLSelectElement>('[name="obstacle-kind"]');
   for (const [id, kind] of Object.entries(kinds)) kindSelect.add(new Option(kind.name, id));
   $<HTMLButtonElement>('[data-mode="obstacle"]').disabled = kindSelect.disabled = !kindSelect.options.length;
-  const kindHalf = (kind: string): [number, number] => {
-    const cells = kinds[kind]?.cells ?? [[0, 0]];
-    return [Math.max(...cells.map((c) => c[0])) >> 1, Math.max(...cells.map((c) => c[1])) >> 1];
+  /** The middle of an obstacle's footprint at its facing, from the cell it is placed at. */
+  const kindHalf = ({ kind, facing = 0 }: Pick<CourseObstacle, 'kind' | 'facing'>): [number, number] => {
+    const cells = kinds[kind]?.footprints[facing]?.cells ?? [[0, 0]], mid = (axis: 0 | 1) => Math.floor((Math.min(...cells.map((c) => c[axis])) + Math.max(...cells.map((c) => c[axis]))) / 2);
+    return [mid(0), mid(1)];
   };
-  const obstacleAt = (kind: string, p: [number, number]): [number, number] => [Math.max(0, p[0] - kindHalf(kind)[0]), Math.max(0, p[1] - kindHalf(kind)[1])];
-  const obstacleMiddle = (o: CourseObstacle): [number, number] => [o.at[0] + kindHalf(o.kind)[0], o.at[1] + kindHalf(o.kind)[1]];
+  const obstacleAt = (o: Pick<CourseObstacle, 'kind' | 'facing'>, p: [number, number]): [number, number] => [Math.max(0, p[0] - kindHalf(o)[0]), Math.max(0, p[1] - kindHalf(o)[1])];
+  const obstacleMiddle = (o: CourseObstacle): [number, number] => [o.at[0] + kindHalf(o)[0], o.at[1] + kindHalf(o)[1]];
   let pan: { x: number; y: number; wx: number; wy: number } | undefined;
   const history = createHistory(file);
   let clean = JSON.stringify(file), writing = false, lastLine: LinePoint[] | undefined;
@@ -327,7 +328,12 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       button('Remove', () => { file.factories!.splice(i, 1); refresh(); }))));
     $('.obstacle-count').textContent = String(file.obstacles!.length);
     $('.obstacles').replaceChildren(...file.obstacles!.map((o, i) => {
-      const div = row(`O${i + 1}`, false, `${kinds[o.kind]?.name ?? o.kind} · ${obstacleMiddle(o).join(', ')}`, button('Remove', () => { file.obstacles!.splice(i, 1); refresh(); }));
+      // A boat turns about its middle cell, an eighth of a turn clockwise a click.
+      const turn = (kinds[o.kind]?.footprints.length ?? 0) > 1 ? [button('Turn', () => {
+        const at = obstacleMiddle(o);
+        o.facing = ((o.facing ?? 0) + 1) % 8; o.at = obstacleAt(o, at); refresh();
+      })] : [];
+      const div = row(`O${i + 1}`, false, `${kinds[o.kind]?.name ?? o.kind} · ${obstacleMiddle(o).join(', ')}`, ...turn, button('Remove', () => { file.obstacles!.splice(i, 1); refresh(); }));
       if (result.errors.some((error) => error.startsWith(`Obstacle ${i + 1} `) || error.startsWith(`Obstacle ${i + 1}:`))) div.classList.add('invalid');
       return div;
     }));
@@ -340,7 +346,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       finish: file.finish ? 'Click a cell to move the finish.' : 'Click a cell to place the finish.',
       bridge: 'Click a bridge to add it to the bridges in play.',
       factory: `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
-      obstacle: `Click open water to put the chosen obstacle's middle there. Ships can't enter its tinted land and beach.`,
+      obstacle: `Click open water to put the chosen obstacle's middle there; Turn under Obstacles turns a boat. Ships can't enter its tinted cells.`,
     }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–7 pick tools · Esc selects'
       : `${director.on() ? 'C leaves Director · 1–0 follow a place' : 'C Director · 1–0 follow a place · wheel zooms · middle drag pans'} · Esc stops the trial race`} · M mute · − + volume.`;
   };
@@ -458,7 +464,7 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
     }
     if (mode === 'finish') file.finish = p;
     if (mode === 'factory') file.factories!.push(factoryAt(p));
-    if (mode === 'obstacle') file.obstacles!.push({ kind: kindSelect.value, at: obstacleAt(kindSelect.value, p) });
+    if (mode === 'obstacle') file.obstacles!.push({ kind: kindSelect.value, at: obstacleAt({ kind: kindSelect.value }, p) });
     if (mode === 'waypoint') file.waypoints.push(p);
     if (mode === 'fork') file.forks![forkAt]!.via.splice(closestSegment(forkPath(), local), 0, p);
     if (mode === 'insert') {
@@ -520,7 +526,7 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
     else if (drag.kind === 'fork') file.forks![drag.fork!]!.via[drag.index] = p;
     else if (drag.kind === 'bridge') file.bridges[drag.index] = p;
     else if (drag.kind === 'factory') file.factories![drag.index] = factoryAt(p);
-    else if (drag.kind === 'obstacle') { const o = file.obstacles![drag.index]!; o.at = obstacleAt(o.kind, p); }
+    else if (drag.kind === 'obstacle') { const o = file.obstacles![drag.index]!; o.at = obstacleAt(o, p); }
     else file.finish = p;
     refresh();
   });

@@ -18,7 +18,7 @@ export interface CourseArt {
   battlefield: Omit<Battlefield, 'terrain' | 'images' | 'obstacleImages'> & {
     terrain: Omit<Terrain, 'chunks'> & { chunks: (Omit<Encoded<TerrainChunk>, 'depth'> & { depth: Blob })[] };
     images: Encoded<ObjectImage>[];
-    obstacleImages: Record<string, Encoded<ObstacleImage>>;
+    obstacleImages: Record<string, Encoded<ObstacleImage>[]>;
   };
   /** A Rhino per house colour, indexed by `Racer.colour`, with the colour as 0xRRGGBB. */
   rhinos: (Tank & { rgb: number })[];
@@ -126,7 +126,8 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       warFactory: (async () => { const { rgba, ...image } = buildingImage(new Stock(map, vfs), 'NAWEAP'); return { ...image, image: await webp(rgba, image.width, image.height) }; })(),
       drone: sprite(prerenderAnim(vfs, 'dron', map.theater)),
       images: encoded,
-      obstacleImages: (async () => Object.fromEntries(await Promise.all(Object.entries(obstacleImages).map(async ([kind, { rgba, ...i }]) => [kind, { ...i, image: await webp(rgba, i.width, i.height) }] as const))))(),
+      obstacleImages: (async () => Object.fromEntries(await Promise.all(Object.entries(obstacleImages).map(async ([kind, facings]) =>
+        [kind, await Promise.all(facings.map(async ({ rgba, ...i }) => ({ ...i, image: await webp(rgba, i.width, i.height) })))] as const))))(),
     });
     await chunksDone;
     const { images: objectImages, obstacleImages: encodedObstacles, ...sprites } = art;

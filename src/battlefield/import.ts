@@ -13,8 +13,8 @@ export interface Battlefield {
   images: ObjectImage[];
   objects: PlacedObject[];
   grid: CellGrid;
-  /** Each course obstacle kind's art (`grid.obstacles` has its footprint). */
-  obstacleImages: Record<string, ObstacleImage>;
+  /** Each course obstacle kind's art, one per facing as its footprints in `grid.obstacles`. */
+  obstacleImages: Record<string, ObstacleImage[]>;
   /** Parts of the map that were dropped: units, rule overrides. */
   warnings: string[];
 }

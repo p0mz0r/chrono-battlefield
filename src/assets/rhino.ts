@@ -1,6 +1,6 @@
 import { remapped } from '../battlefield/objects.js';
 import { HvaFile, IniFile, Palette, REMAP_INDEX_START, ShpFile, VxlFile, type Vfs } from '../ra2/index.js';
-import { renderTurretToSprites, renderVoxelShadowToSprite, renderVoxelToSprite, renderVoxelToSprites, TILTS, type TurretRender } from '../ra2/render/voxelRender.js';
+import { deriveModelScale, renderTurretToSprites, renderVoxelShadowToSprite, renderVoxelToSprite, renderVoxelToSprites, TILTS, type TurretRender } from '../ra2/render/voxelRender.js';
 import { convertShpToAtlas, type ConvertedSprite } from '../ra2/render/sprite.js';
 import { parseSequenceSection, type SequenceTable } from '../ra2/render/sequence.js';
 import { theaterArtExt } from '../ra2/theater.js';
@@ -83,6 +83,18 @@ export function prerenderShips(vfs: Files, theater: string, footprintPx = SHIP_F
   const shadow = renderVoxelShadowToSprite('destshadow', hull, motion, { footprintPx });
   const bodies = renderVoxelToSprites('dest', hull, motion, rgbs.map((rgb) => Palette.fromRgb(rgb)), { footprintPx }).map((body, i) => ({ ...body, rgb: brightest(rgbs[i]!) }));
   return { bodies, shadow };
+}
+
+/**
+ * A moored boat (`cruise`, `tug`, `cdest`): 32 facings in the neutral house's grey, at the racing Destroyer's scale so the
+ * boats keep their true sizes beside it, and its hull in cells measured from its voxel bounds as `SHIP_HULL` is from `dest`'s.
+ */
+export function prerenderBoat(vfs: Files, theater: string, unit: string): { sprite: ConvertedSprite; length: number; width: number } {
+  const { vxl, hva } = reader(vfs, theater), dest = vxl('dest'), boat = vxl(unit);
+  const span = (v: VxlFile, axis: 0 | 1) => Math.max(...v.sections.map((s) => s.maxBounds[axis] - s.minBounds[axis]));
+  const cellsPerUnit = SHIP_FOOTPRINT_PX / 60 / span(dest, 0);
+  const sprite = renderVoxelToSprite(unit, boat, hva(unit), Palette.fromRgb(houseRgbs(vfs, theater, ['Grey'])[0]!), { modelScale: deriveModelScale(dest.sections, SHIP_FOOTPRINT_PX) });
+  return { sprite, length: span(boat, 0) * cellsPerUnit, width: span(boat, 1) * cellsPerUnit };
 }
 
 /** A house colour's brightest shade, the ramp's first index, as 0xRRGGBB. */
