@@ -1,4 +1,4 @@
-import { chat, cheerEvent, paid, RETIRED_REWARDS, REWARDS, type Race, type Reward } from '../race/race.js';
+import { chat, cheerEvent, globalCooldown, paid, RETIRED_REWARDS, rewardOn, REWARDS, type Race, type Reward } from '../race/race.js';
 
 /** A chat source (#101): platform messages in as the race's chat and paid calls, its settlements out, online or not. */
 export interface ChatSource {
@@ -69,6 +69,16 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
   const made = (): Reward[] => { try { return JSON.parse(localStorage.getItem(MADE_KEY) ?? '[]') ?? []; } catch { return []; } };
   const rewardCosts = (): Partial<Record<Reward, number>> => { try { return JSON.parse(localStorage.getItem(COSTS_KEY) ?? '{}') ?? {}; } catch { return {}; } };
   const markMade = (event: Reward) => { if (!made().includes(event)) localStorage.setItem(MADE_KEY, JSON.stringify([...made(), event])); };
+  /**
+   * Whether each made reward is paused on Twitch, as far as this connection told it; unknown ones get told, so a reward a
+   * crash left paused is unpaused. The action finds the reward by title: a cooldown from an extension press can come
+   * before anyone redeemed it, and only a redemption tells the game its ID (#253).
+   */
+  let paused: Partial<Record<Reward, boolean>> = {};
+  const setPaused = (event: Reward, on: boolean) => {
+    paused[event] = on;
+    socket!.send(JSON.stringify({ request: 'DoAction', id: `rhino-pause-${event}`, action: { name: SETTLE_ACTION }, args: { reward: REWARDS[event]!.title, outcome: on ? 'paused' : 'unpaused' } }));
+  };
   const viewer = (platform: string, user: User | null | undefined) => {
     const id = typeof user?.id === 'number' ? String(user.id) : user?.id;
     return text(id) && text(user!.name) ? { viewerId: `${platform.toLowerCase()}:${id}`, name: user!.name } : undefined;
@@ -111,6 +121,7 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
     s.onopen = () => {
       wait = RETRY.first;
       up = opened = true;
+      paused = {}; // a change sent just before a drop may be lost: tell Streamer.bot again
       s.send(JSON.stringify({ request: 'Subscribe', id: 'rhino-subscribe', events: { Twitch: ['ChatMessage', 'RewardRedemption', 'Cheer'], YouTube: ['Message'], Kick: ['ChatMessage'] } }));
     };
     s.onmessage = (e) => receive(e.data);
@@ -125,6 +136,11 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
   // Settlements stay in the race while offline and go out once back.
   const drain = setInterval(() => {
     if (!open()) return;
+    // Paused while its global cooldown runs in a real race, as Twitch direct does (#251); a redemption that beats it is still refunded.
+    for (const event of made().filter((event) => REWARDS[event])) {
+      const want = race.phase === 'racing' && !race.trial && rewardOn(race, event) && globalCooldown(race, event) > 0;
+      if (paused[event] !== want) setPaused(event, want);
+    }
     for (const { reference, outcome } of race.settlements.splice(0)) {
       const reward = rewards.get(reference);
       if (!reward) continue; // another source's, such as the dev panel's
@@ -134,10 +150,19 @@ export function connectStreamerBot(race: Race, { url = STREAMER_BOT_URL, Socket 
     }
   }, 250);
 
+  // ponytail: best effort; offline then, or a crash, leaves it paused until the next connection unpauses it. Checked
+  // again afterwards, for a page back from the bfcache.
+  const unpause = () => { if (open()) for (const event of made()) if (paused[event]) setPaused(event, false); };
+  globalThis.addEventListener?.('pagehide', unpause);
+
   connect();
   return {
     online: () => up && !opened ? undefined : up,
-    close() { closed = true; clearTimeout(retry); clearInterval(drain); socket?.close(); },
+    close() {
+      unpause();
+      globalThis.removeEventListener?.('pagehide', unpause);
+      closed = true; clearTimeout(retry); clearInterval(drain); socket?.close();
+    },
     // Streamer.bot can't list the channel's rewards: one is missing until the operator says they made it or it is redeemed.
     missingRewards: () => opened ? (Object.keys(REWARDS) as Reward[]).filter((event) => !made().includes(event)) : undefined,
     makeReward: async (event) => markMade(event),

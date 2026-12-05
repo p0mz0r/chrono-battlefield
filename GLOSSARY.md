@@ -149,7 +149,7 @@ The wait after a viewer uses an audience interaction before they may use another
 _Avoid_: Charges
 
 **Global cooldown**:
-The wait, shared by every viewer, after a Tesla strike or a Magnetron is accepted, from a redemption or the Twitch extension's button alike, before either way sets off another of the same; each of the two has its own. A redemption during it is refunded and a button press bounces with the seconds left. With Twitch direct the reward is paused on Twitch while it runs. Cleared when a join window opens.
+The wait, shared by every viewer, after a Tesla strike or a Magnetron is accepted, from a redemption or the Twitch extension's button alike, before either way sets off another of the same; each of the two has its own. A redemption during it is refunded and a button press bounces with the seconds left. The reward is paused on Twitch while it runs, by Twitch direct or, with Streamer.bot, through the settle action. Cleared when a join window opens.
 _Avoid_: Reward cooldown, Twitch's own reward cooldown
 
 **Move**:
