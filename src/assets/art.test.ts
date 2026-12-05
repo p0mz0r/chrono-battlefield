@@ -3,7 +3,7 @@ import { describeInstall, readFromDir } from '../../test/install.js';
 import { mountTheater } from '../ra2/mount.js';
 import { IniFile, type Vfs } from '../ra2/index.js';
 import { MAX_TANKS } from '../race/race.js';
-import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderShips, prerenderTank, RHINO_FOOTPRINT_PX, SHIP_FOOTPRINT_PX } from './rhino.js';
+import { DESO_SEQUENCE, desolatorFrame, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderShips, prerenderTank, prerenderWake, RHINO_FOOTPRINT_PX, SHIP_FOOTPRINT_PX } from './rhino.js';
 
 const painted = (rgba: Uint8Array | Uint8ClampedArray) => rgba.some((v, i) => i % 4 === 3 && v > 0);
 
@@ -27,6 +27,14 @@ describeInstall('interaction art from the install', () => {
     for (const state of Object.values(actor.sequence.states).filter((s) => s.count > 0)) {
       expect(state.start + 7 * state.facingStride + state.count).toBeLessThanOrEqual(actor.frames.length);
     }
+  });
+
+  it('draws the wake ripple the game draws: the common 15-frame wake1.shp from 18×10 to 44×25 px, not the temperate theater MIX copy', () => {
+    // Matched to a 1:1 in-game capture (docs/research/ship-wake-in-game.md); the theater MIX's wake1.shp is a 43×21 px ring.
+    const wake = prerenderWake(vfs);
+    expect(wake.frames).toHaveLength(15);
+    expect([wake.frames[0]!.w, wake.frames[0]!.h, wake.frames[14]!.w, wake.frames[14]!.h]).toEqual([18, 10, 44, 25]);
+    expect(painted(wake.colorRgba)).toBe(true);
   });
 
   it.each(['ttnk', 'tele'])('prerenders the Tesla tank and the Magnetron (%s) like the Rhino: 32 hull and 32 turret facings', (unit) => {

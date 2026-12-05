@@ -152,6 +152,20 @@ export function prerenderAnim(vfs: Files, name: string, theater?: string): Conve
   return convertShpToAtlas(name, ShpFile.parse(open(`${name}.shp`)), theater ? pal() : Palette.parse(open('anim.pal')));
 }
 
+/** `WAKE1` is `Translucent=yes`: drawn at 75 %, as the game blends it (docs/research/ship-wake-in-game.md). */
+export const WAKE_ALPHA = 0.75;
+
+/**
+ * The ships' wake, `rulesmd [General] Wake=WAKE1`: `wake1.shp`'s 15-frame ripple, 18×10 growing to 44×25 px, in `anim.pal`.
+ * The temperate theater MIX has its own `wake1.shp` (a 43×21 px ring) that shadows it in our mounts, but `WAKE1` isn't
+ * `Theater=yes` and the game draws the common one in `ra2.mix > conquer.mix`, the lowest-precedence copy.
+ */
+export function prerenderWake(vfs: Files & Pick<Vfs, 'openFiles'>): ConvertedSprite {
+  const [common] = vfs.openFiles('wake1.shp');
+  if (!common) throw new Error('Missing install file: wake1.shp');
+  return convertShpToAtlas('wake1', ShpFile.parse(common), Palette.parse(reader(vfs, '').open('anim.pal')));
+}
+
 /** Infantry art and animation runs are read from the same install. */
 export function prerenderBridgeActor(vfs: Files, theater: string, name: 'ivan' | 'engineer'): ConvertedSprite & { sequence: SequenceTable } {
   const { open } = reader(vfs, theater);

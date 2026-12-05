@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bridgeLabels, paintNames, readable, thrownAt } from './view.js';
+import { bridgeLabels, dropFoam, FOAM_LIFE, paintNames, readable, thrownAt, type Foam } from './view.js';
 import type { CellGrid } from '../battlefield/grid.js';
 
 it('labels only bridges in play in course order, beside their decks and huts, even after destruction and repair', () => {
@@ -42,4 +42,33 @@ it('throws a knocked-back tank along its path fast at first, then slowing, from 
   expect(thrownAt(path, 1)).toEqual({ x: 2, y: 2 });
   expect(thrownAt(path, 2)).toEqual({ x: 2, y: 2 });
   expect(thrownAt(path, -1)).toEqual({ x: 0, y: 0 });
+});
+
+it('a sailing ship drops a wake ripple at its stern, then the next once it has sailed 0.75 cells on, as WAKE1 trails in game', () => {
+  const wake: Foam[] = [];
+  // Top speed is 24 leptons a tick, 0.09375 cells; the stern tip is 0.9 cells behind the centre (keel reach 0.5 + radius 0.4).
+  dropFoam(wake, { x: 5.5, y: 6 }, { x: 5.5, y: 5.90625, facing: 0 }, 100);
+  expect(wake).toHaveLength(1);
+  expect(wake[0]!.x).toBeCloseTo(5.5);
+  expect(wake[0]!.y).toBeCloseTo(6.80625);
+  expect(wake[0]!.at).toBe(100);
+  // 0.65625 cells on (7 ticks): no ripple yet; 0.75 cells on (8 ticks): the next.
+  dropFoam(wake, { x: 5.5, y: 5.34375 }, { x: 5.5, y: 5.25, facing: 0 }, 107);
+  expect(wake).toHaveLength(1);
+  dropFoam(wake, { x: 5.5, y: 5.25 }, { x: 5.5, y: 5.15625, facing: 0 }, 108);
+  expect(wake.map((f) => f.at)).toEqual([100, 108]);
+});
+
+it('a stopped ship drops no wake, nor does a ship moved further than it can sail in a tick (a swap or pull)', () => {
+  const wake: Foam[] = [];
+  dropFoam(wake, { x: 5.5, y: 6 }, { x: 5.5, y: 6, facing: 0 }, 100);
+  dropFoam(wake, { x: 5.5, y: 6 }, { x: 9.5, y: 2, facing: 0 }, 101);
+  expect(wake).toEqual([]);
+});
+
+it('a ripple drops off the wake once it has played out', () => {
+  const wake: Foam[] = [];
+  dropFoam(wake, { x: 5.5, y: 6 }, { x: 5.5, y: 5.90625, facing: 0 }, 100);
+  dropFoam(wake, { x: 5.5, y: 3 }, { x: 5.5, y: 2.90625, facing: 0 }, 100 + FOAM_LIFE);
+  expect(wake.map((f) => f.at)).toEqual([100 + FOAM_LIFE]);
 });
