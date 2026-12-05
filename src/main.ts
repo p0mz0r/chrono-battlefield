@@ -17,7 +17,7 @@ import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from '
 import { FACTORY_SIZE, loadCourse, mapHash, type Course, type CourseFile, type CourseObstacle, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, SINK, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
-import { bridgeLabels, dropFoam, mountStreamView, readable, thrownAt, WAKE_FRAME, type CameraMode, type Foam } from './race/view.js';
+import { bridgeLabels, dropRipple, mountStreamView, readable, thrownAt, WAKE_FRAME, type CameraMode, type Ripple } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
 import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
 import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
@@ -390,7 +390,7 @@ async function main() {
   // Labels sit on their own layer over everything, at a constant screen size: number chips zoomed out, names zoomed in.
   const tags = new Container();
   world.addChild(tags);
-  const views = new Map<Racer, { view: Container; shadow: Sprite; body: Sprite; turret: Sprite; fire: Sprite; effects: Graphics; tag: Container; chip: Graphics; label: Text; hide: ReturnType<typeof silhouette>; prev: { x: number; y: number }; wake: Foam[]; shown: { x: number; y: number } | undefined; throw: { of: Racer['knock']; path: { x: number; y: number }[] } | undefined }>();
+  const views = new Map<Racer, { view: Container; shadow: Sprite; body: Sprite; turret: Sprite; fire: Sprite; effects: Graphics; tag: Container; chip: Graphics; label: Text; hide: ReturnType<typeof silhouette>; prev: { x: number; y: number }; wake: Ripple[]; shown: { x: number; y: number } | undefined; throw: { of: Racer['knock']; path: { x: number; y: number }[] } | undefined }>();
   const viewOf = (r: Racer) => {
     let v = views.get(r);
     if (!v) {
@@ -452,7 +452,7 @@ async function main() {
       tickRace(race);
       if (race.course.file.type === 'naval') for (const [r, { prev, wake }] of views) {
         const t = r.tank!;
-        dropFoam(wake, { x: prev.x / LEPTONS_PER_CELL, y: prev.y / LEPTONS_PER_CELL }, { x: t.x / LEPTONS_PER_CELL, y: t.y / LEPTONS_PER_CELL, facing: t.facing }, race.frame);
+        dropRipple(wake, { x: prev.x / LEPTONS_PER_CELL, y: prev.y / LEPTONS_PER_CELL }, { x: t.x / LEPTONS_PER_CELL, y: t.y / LEPTONS_PER_CELL, facing: t.facing }, race.frame);
       }
     }
     naval = race.course.file.type === 'naval';

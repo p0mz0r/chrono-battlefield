@@ -37,12 +37,12 @@ export function readable(colour: number): number {
 export const houseCss = (colours: number[], colour: number) => `#${readable(colours[colour]!).toString(16).padStart(6, '0')}`;
 
 /** A ripple of a ship's wake (`WAKE1`), dropped at its stern (cells) at race frame `at`, playing out where it lies. */
-export interface Foam { x: number; y: number; at: number }
+export interface Ripple { x: number; y: number; at: number }
 
 /** Race frames each of `WAKE1`'s 15 frames shows: `artmd [WAKE1] Rate=120`, 900 / Rate (docs/research/ship-wake-in-game.md). */
 export const WAKE_FRAME = 900 / 120;
 /** How long a ripple stays on the water, in race frames. */
-export const FOAM_LIFE = 15 * WAKE_FRAME;
+export const RIPPLE_LIFE = 15 * WAKE_FRAME;
 /**
  * Cells sailed between ripples: 0.745 in game at the Destroyer's top speed. ponytail: one speed can't tell a distance from
  * a time (8 frames) apart; a boosted ship's ripples would bunch less than the game's if it drops them by time.
@@ -52,12 +52,14 @@ const WAKE_SPACING = 0.75;
 /**
  * A ship's wake for one tick sailed from `from` to `to` (cells): a ripple at the stern whenever it has sailed `WAKE_SPACING`
  * on from the last, so the wake follows the path it sailed and bends through turns, as in game. None while it is stopped,
- * nor across a jump no ship sails in a tick (a swap or pull); ripples older than `FOAM_LIFE` drop off.
+ * nor across a jump no ship sails in a tick (a swap or pull); ripples older than `RIPPLE_LIFE` drop off.
  */
-export function dropFoam(wake: Foam[], from: { x: number; y: number }, to: Pose, frame: number): void {
-  while (wake.length && frame - wake[0]!.at >= FOAM_LIFE) wake.shift();
-  const sailed = Math.hypot(to.x - from.x, to.y - from.y) / (TOP_SPEED / LEPTONS_PER_CELL);
-  if (sailed <= 0 || sailed > 3) return;
+export function dropRipple(wake: Ripple[], from: { x: number; y: number }, to: Pose, frame: number): void {
+  while (wake.length && frame - wake[0]!.at >= RIPPLE_LIFE) wake.shift();
+  const speed = Math.hypot(to.x - from.x, to.y - from.y) / (TOP_SPEED / LEPTONS_PER_CELL); // of top speed
+  // ponytail: a swap or pull is told by distance alone (over 3 ticks' sailing); read the race's knock and pull state if a
+  // move that slow ever leaves stray ripples.
+  if (speed <= 0 || speed > 3) return;
   const stern = bow(SHIP_HULL, { ...to, facing: to.facing + 32768 }), last = wake.at(-1);
   if (!last || Math.hypot(stern.x - last.x, stern.y - last.y) >= WAKE_SPACING - 1e-9) wake.push({ ...stern, at: frame });
 }
