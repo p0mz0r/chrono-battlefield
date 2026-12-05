@@ -16,6 +16,8 @@ const EVENTS = {
   kirovCreated: 'KirovCreated', kirovAttack: 'KirovAttack',
   desolatorVoice: ['DesolatorSelect', 'DesolatorAttackCommand', 'DesolatorMove'], desolatorDeploy: 'DesolatorDeploy',
   droneOut: 'TerrorDroneMove', droneLatch: 'TerrorDroneAttack',
+  // A giant squid setting off from its naval shipyard and grabbing its ship (#292).
+  squidOut: 'SquidMove', squidLatch: 'SquidAttack',
   magnetronVoice: ['MagnetronSelect', 'MagnetronAttackCommand'], magnetronBeam: 'MagnetronAttack',
   // The Allied Destroyer's own (rulesmd [DEST] VoiceSelect, its 155mm Report), played in place of the Rhino's on a naval course.
   shipReady: 'GenAllWaterSelect', shipCannon: 'DestroyerAttack',
@@ -23,7 +25,7 @@ const EVENTS = {
   sink: 'GenLargeWaterDie',
 } as const;
 /** A naval course plays a ship's cue in place of each Rhino cue named here. */
-export const SHIP_CUES: Record<string, Cue> = { ready: 'shipReady', cannon: 'shipCannon' };
+export const SHIP_CUES: Record<string, Cue> = { ready: 'shipReady', cannon: 'shipCannon', droneOut: 'squidOut', droneLatch: 'squidLatch' };
 /** Seconds a cue is cut at: the siren stops as the nuke lands (race NUKE_FALL). */
 const CUTS: Partial<Record<Cue, number>> = { nukeSiren: NUKE_FALL, bridgeTick: BRIDGE_ACTOR.fuse };
 

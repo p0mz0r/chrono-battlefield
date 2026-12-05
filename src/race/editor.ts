@@ -2,7 +2,7 @@ import { Container as PixiContainer, Graphics, Point, Text, type Application, ty
 import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CellGrid } from '../battlefield/grid.js';
 import { drivable, enterable, spotLevel, type Cell } from '../movement/index.js';
-import { courseGrid, courseSlug, FACTORY_SIZE, factoryCells, factoryCentre, finishAreaOf, mapHash, obstacleCells, type CourseFile, type CourseObstacle, type LinePoint } from './course.js';
+import { courseGrid, courseSlug, factoryCells, factoryCentre, finishAreaOf, foundationOf, mapHash, obstacleCells, type CourseFile, type CourseObstacle, type LinePoint } from './course.js';
 import { exportCourse } from './courseFile.js';
 import { closestSegment, createHistory, inspectCourse, trialKey, type CourseDraft } from './editorModel.js';
 import { running, simulateRace, stopRace, TRIAL_SPEED, WAR_FACTORY, type Race } from './race.js';
@@ -12,7 +12,7 @@ import './editor.css';
 // Loaded only by the dev page. All edits stay in this draft until Save succeeds.
 // `origin` is the course's own file name (`courses/<origin>.json`), empty for a new course.
 export function mountEditor(app: Application, world: Container, grid: CellGrid, bytes: Uint8Array, original: CourseFile,
-  toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[]) => void,
+  toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[], naval: boolean) => void,
   showObstacles: (obstacles: CourseObstacle[]) => void,
   sound: VolumeControl, speed: (step: number) => number, director: { key: (key: 'camera' | number) => void; on: () => boolean }): void {
   const fresh = !origin;
@@ -41,7 +41,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       <button class="tool" data-mode="waypoint" data-key="3" aria-keyshortcuts="3"><kbd aria-hidden="true">3</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>Waypoint</button>
       <button class="tool" data-mode="finish" data-key="4" aria-keyshortcuts="4"><kbd aria-hidden="true">4</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h12l-2 4 2 4H5"/></svg>Finish</button>
       <button class="tool" data-mode="bridge" data-key="5" aria-keyshortcuts="5"><kbd aria-hidden="true">5</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15h18M5 15c2-5 12-5 14 0M7 15v4M17 15v4"/></svg>Bridge</button>
-      <button class="tool" data-mode="factory" data-key="6" aria-keyshortcuts="6"><kbd aria-hidden="true">6</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V10l5 3V10l5 3V6h4v14zM7 20v-3h3v3"/></svg>War factory</button>
+      <button class="tool" data-mode="factory" data-key="6" aria-keyshortcuts="6"><kbd aria-hidden="true">6</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V10l5 3V10l5 3V6h4v14zM7 20v-3h3v3"/></svg><span class="factory-tool">War factory</span></button>
       <button class="tool" data-mode="obstacle" data-key="7" aria-keyshortcuts="7"><kbd aria-hidden="true">7</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3-2 6-2 9 0s6 2 9 0M7 14c1-4 3-6 5-6s4 2 5 6"/></svg>Obstacle</button>
       <label>Obstacle <select name="obstacle-kind" aria-label="Obstacle to place"></select></label>
     </div><p class="hint"></p><div class="cell-entry"><label>Cell X <input name="cell-x" type="number" min="0" step="1"></label><label>Y <input name="cell-y" type="number" min="0" step="1"></label><button name="place-cell">Place cell</button></div></section>
@@ -50,7 +50,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     <section><h2>Forks</h2><div class="forks list"></div></section>
     <section><h2>Lap sections</h2><div class="laps"></div><div class="row"><button name="add-lap">Add lap section</button></div></section>
     <section><h2>Bridges in play <b class="bridge-count"></b></h2><div class="bridges list"></div><div class="row"><button name="suggest">Use suggested order</button></div></section>
-    <section><h2>War factories <b class="factory-count"></b></h2><div class="factories list"></div></section>
+    <section><h2><span class="factory-title">War factories</span> <b class="factory-count"></b></h2><div class="factories list"></div></section>
     <section><h2>Obstacles <b class="obstacle-count"></b></h2><div class="obstacles list"></div></section>
     <section><h2>Validation</h2><div class="report" role="status" aria-live="polite"></div></section>
     <section><h2>Custom map</h2><div class="row"><input name="map-file" type="file" accept=".map,.yrm,.mpr" aria-label="Custom map file (.map, .yrm, .mpr)"><button name="use-map">Use custom map</button></div></section>
@@ -76,10 +76,10 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   let mode: 'select' | 'start' | 'finish' | 'waypoint' | 'bridge' | 'factory' | 'obstacle' | 'insert' | 'fork' = 'select', insertAt = 0, forkAt = 0;
   let startAt = file.startGrid.length % 10, startSlotChosen = false;
   let drag: { kind: 'start' | 'finish' | 'waypoint' | 'fork' | 'bridge' | 'factory' | 'obstacle'; index: number; fork?: number } | undefined;
-  // A war factory is placed and dragged by its middle cell; the course file keeps its north cell.
-  const half = [FACTORY_SIZE[0] >> 1, FACTORY_SIZE[1] >> 1] as const;
-  const factoryAt = (p: [number, number]): [number, number] => [Math.max(0, p[0] - half[0]), Math.max(0, p[1] - half[1])];
-  const middle = (f: [number, number]): [number, number] => [f[0] + half[0], f[1] + half[1]];
+  // A war factory (a naval shipyard on a naval course) is placed and dragged by its middle cell; the course file keeps its north cell.
+  const half = () => foundationOf(file).map((n) => n >> 1) as [number, number];
+  const factoryAt = (p: [number, number]): [number, number] => [Math.max(0, p[0] - half()[0]), Math.max(0, p[1] - half()[1])];
+  const middle = (f: [number, number]): [number, number] => [f[0] + half()[0], f[1] + half()[1]];
   // An obstacle too is placed and dragged by its middle cell; the course file keeps the cell its footprint is laid from. Kinds the theater lacks offer nothing.
   const kinds = grid.obstacles ?? {}, kindSelect = $<HTMLSelectElement>('[name="obstacle-kind"]');
   for (const [id, kind] of Object.entries(kinds)) kindSelect.add(new Option(kind.name, id));
@@ -165,7 +165,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     if (message.startsWith('Lap section ')) return file.waypoints[file.laps[n]?.from ?? -1];
     if (/^B\d+/.test(message)) return file.bridges[n];
     if (message.startsWith('Obstacle ')) { const o = file.obstacles![Number(message.match(/^Obstacle (\d+)/)?.[1]) - 1]; return o && obstacleMiddle(o); }
-    if (message.startsWith('War factory ')) { const f = file.factories![Number(message.match(/^War factory (\d+)/)?.[1]) - 1]; return f && middle(f); }
+    if (/^(War factory|Naval shipyard) /.test(message)) { const f = file.factories![Number(message.match(/^\D+(\d+)/)?.[1]) - 1]; return f && middle(f); }
     const coords = message.match(/(-?\d+),(-?\d+) can't be reached/);
     return coords ? [Number(coords[1]), Number(coords[2])] : undefined;
   };
@@ -205,7 +205,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     if (tintedFor !== tintKey) {
       tintedFor = tintKey;
       tint.clear();
-      const g = racedGrid(), placed = new Set(file.factories!.flatMap(([x, y]) => factoryCells(grid, { x, y })));
+      const g = racedGrid(), placed = new Set(file.factories!.flatMap(([x, y]) => factoryCells(grid, { x, y }, foundationOf(file))));
       for (const o of file.obstacles!) { try { for (const i of obstacleCells(grid, o).blocked) placed.add(i); } catch { /* listed under Validation */ } }
       if (file.type === 'naval') for (let i = 0; i < grid.width * grid.height; i++) {
         const x = i % grid.width, y = (i - x) / grid.width, p = toScreen(x, y, grid.level[i] ?? 0);
@@ -229,12 +229,15 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     file.waypoints.forEach((p, i) => marker(p, 'waypoint', String(i + 1)));
     file.forks!.forEach((fork, i) => fork.via.forEach((p, j) => marker(p, 'fork', `${i + 1}.${j + 1}`)));
     file.bridges.forEach((p, i) => marker(p, 'bridge', `B${i + 1}`));
-    // Each war factory's foundation and range, and the building itself under them (main.ts draws it).
-    showFactories(file.factories!.map(([x, y]) => ({ x, y })));
+    // Each war factory's (naval shipyard's) foundation and range, and the building itself under them (main.ts draws it).
+    const size = foundationOf(file), naval = file.type === 'naval';
+    showFactories(file.factories!.map(([x, y]) => ({ x, y })), naval);
+    $('.factory-tool').textContent = naval ? 'Naval shipyard' : 'War factory';
+    $('.factory-title').textContent = naval ? 'Naval shipyards' : 'War factories';
     file.factories!.forEach((f, i) => {
-      const z = grid.level[f[1] * grid.width + f[0]] ?? 0, c = factoryCentre({ x: f[0], y: f[1] }), s = toScreen(c.x, c.y, z);
+      const z = grid.level[f[1] * grid.width + f[0]] ?? 0, c = factoryCentre({ x: f[0], y: f[1] }, size), s = toScreen(c.x, c.y, z);
       const corner = (dx: number, dy: number) => toScreen(f[0] + dx, f[1] + dy, z);
-      const [a, b, d, e] = [corner(0, 0), corner(FACTORY_SIZE[0], 0), corner(FACTORY_SIZE[0], FACTORY_SIZE[1]), corner(0, FACTORY_SIZE[1])];
+      const [a, b, d, e] = [corner(0, 0), corner(size[0], 0), corner(size[0], size[1]), corner(0, size[1])];
       art.poly([a.x, a.y, b.x, b.y, d.x, d.y, e.x, e.y]).stroke({ color: 0xff4b4b, width: 2 / world.scale.x, alpha: 0.9 });
       art.ellipse(s.x, s.y, WAR_FACTORY.range * 30 * Math.SQRT2, WAR_FACTORY.range * 15 * Math.SQRT2).fill({ color: 0xff4b4b, alpha: 0.08 }).stroke({ color: 0xff4b4b, width: 2 / world.scale.x, alpha: 0.8 });
       marker(middle(f), 'factory', `F${i + 1}`);
@@ -347,7 +350,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       fork: 'Click near the cyan line to add a fork cell between its nearest points. Drag green fork cells to move them.',
       finish: file.finish ? 'Click a cell to move the finish.' : 'Click a cell to place the finish.',
       bridge: 'Click a bridge to add it to the bridges in play.',
-      factory: `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
+      factory: naval ? `Click open water to put a naval shipyard's middle there; its giant squids reach ${WAR_FACTORY.range} cells.`
+        : `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
       obstacle: `Click open water to put the chosen obstacle's middle there; Turn under Obstacles turns a boat. Ships can't enter its tinted cells.`,
     }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–7 pick tools · Esc selects'
       : `${director.on() ? 'C leaves Director · 1–0 follow a place' : 'C Director · 1–0 follow a place · wheel zooms · middle drag pans'} · Esc stops the trial race`} · M mute · − + volume.`;
