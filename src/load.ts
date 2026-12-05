@@ -1,4 +1,4 @@
-import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderShips, prerenderTank, type RhinoArt } from './assets/rhino.js';
+import { BOMB_FOOTPRINT_PX, KIROV_FOOTPRINT_PX, prerenderAircraft, prerenderAnim, prerenderBridgeActor, prerenderMagnetron, prerenderRhinos, prerenderRocket, prerenderShips, prerenderTank, prerenderWake, type RhinoArt } from './assets/rhino.js';
 import type { Battlefield } from './battlefield/import.js';
 import { buildingImage, type ObjectImage } from './battlefield/objects.js';
 import type { ObstacleImage } from './battlefield/obstacles.js';
@@ -28,6 +28,8 @@ export interface CourseArt {
   ships: (Sprite & { rgb: number })[];
   /** Every Destroyer's shadow, laid out like its hull. */
   shipShadow: Sprite;
+  /** The ships' wake ripple, `WAKE1` (`prerenderWake`). */
+  wake: Sprite;
   /** The Tesla strike's tank, prerendered like the Rhino, and the Magnetron (`tele`), bigger and in Yuri's purple. */
   tesla: Tank;
   magnetron: Tank;
@@ -120,6 +122,7 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       rhinoShadow: sprite(rhinos[0]!.shadow),
       ships: Promise.all(ships.bodies.map(async (s) => ({ ...await sprite(s), rgb: s.rgb }))),
       shipShadow: sprite(ships.shadow),
+      wake: sprite(prerenderWake(vfs)),
       tesla: tank(prerenderTank(vfs, map.theater, 'ttnk')),
       magnetron: tank(prerenderMagnetron(vfs, map.theater)),
       v3: sprite(prerenderRocket(vfs, map.theater, 'v3rocket')),

@@ -11,13 +11,13 @@ import { floorLevel, LEPTONS_PER_CELL, spotLevel, STEPS, tankCell, TICK_HZ, type
 import { loadCourse as loadCourseArt, type Sprite as CachedSprite } from './load.js';
 import { BRIDGE_ACTOR } from './race/bridge.js';
 import { sequenceFrame } from './ra2/render/sequence.js';
-import { desolatorFrame, SHIP_FOOTPRINT_PX } from './assets/rhino.js';
+import { desolatorFrame, SHIP_FOOTPRINT_PX, WAKE_ALPHA } from './assets/rhino.js';
 import { loadSounds, SHIP_CUES } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, SHIPYARD_SIZE, mapHash, type Course, type CourseFile, type CourseObstacle, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, SQUID_HOLD, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, SINK, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
 import { directorShot, placeShot, type Shot } from './race/camera.js';
-import { bridgeLabels, mountStreamView, readable, thrownAt, type CameraMode } from './race/view.js';
+import { bridgeLabels, dropRipple, mountStreamView, readable, thrownAt, WAKE_FRAME, type CameraMode, type Ripple } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
 import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
 import { depthTexture, silhouette, type DepthChunks } from './silhouette.js';
@@ -67,6 +67,8 @@ async function animTextures(s: CachedSprite): Promise<Texture[]> {
 
 /** Stock animations play at 15 frames a second. */
 const ANIM_FPS = 15;
+/** The wake ripple at the ships' scale: 2 Rhinos long where the Destroyer is about 2.25 at true scale. */
+const WAKE_SCALE = 2 / 2.25;
 /**
  * The frame of a giant squid's grab (`sqdg.shp`) `held` s into its hold, over a ship on prerender frame `f`: 10 frames
  * a direction (clockwise from screen up) of tentacles rising (0-79), holding on a loop (80-159) and letting go (160-239).
@@ -159,7 +161,7 @@ async function main() {
   } : readInstall;
   progress('Loading the battlefield…');
   const started = performance.now();
-  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, ships, shipShadow, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, kirovSplash, desolator, ivan, engineer, warFactory, drone, shipyard, squid, squidGrab }, cached } = await loadCourseArt(read, mapPath);
+  const { map, mapBytes, art: { battlefield, rhinos, rhinoShadow, ships, shipShadow, wake, tesla, magnetron, v3, missile, warpOut, warpIn, fire, nuke, mushroom, kirov, bomb, kirovBlast, kirovSplash, desolator, ivan, engineer, warFactory, drone, shipyard, squid, squidGrab }, cached } = await loadCourseArt(read, mapPath);
   if (edit && params.get('map')) {
     const first = battlefield.grid.speed.findIndex((speed, i) => speed > 0 && !battlefield.grid.blocked[i] && battlefield.grid.deck[i]! < 0);
     if (first < 0) throw new Error('Map has no drivable ground cells');
@@ -249,7 +251,9 @@ async function main() {
   // ponytail: a covered tank's shadow still draws over the ground covering it, and a deck tank's under the bridge; give
   // shadows the silhouette's depth test, and a deck layer, if either shows on stream.
   const shadows = new Container();
-  world.addChild(shadows, targetRing, things);
+  // Ships' wakes lie on the water under their shadows and hulls: the stock WAKE1 ripples, one sprite each.
+  const wakes = new Container();
+  world.addChild(wakes, shadows, targetRing, things);
   const bridgeEffects = bridgeLabels(course.file.bridges, battlefield, toScreen).map(({ id, text, x, y }) => {
     const bridge = grid.bridges[id]!;
     const flash = new Graphics();
@@ -274,6 +278,7 @@ async function main() {
   const [v3Tex, missileTex, teslaBody, teslaTurret, magnetronBody, magnetronTurret] = await Promise.all([frameTextures(v3), frameTextures(missile), frameTextures(tesla.body), frameTextures(tesla.turret), frameTextures(magnetron.body), frameTextures(magnetron.turret)]);
   const [warpOutTex, warpInTex, fireTex, nukeTex, mushroomTex] = await Promise.all([animTextures(warpOut), animTextures(warpIn), animTextures(fire), animTextures(nuke), animTextures(mushroom)]);
   const [kirovTex, bombTex, kirovBlastTex, kirovSplashTex, desolatorTex, droneTex, factoryTex] = await Promise.all([frameTextures(kirov), frameTextures(bomb), animTextures(kirovBlast), animTextures(kirovSplash), animTextures(desolator), animTextures(drone), blobTexture(warFactory.image)]);
+  const wakeTex = await animTextures(wake);
   const [squidTex, squidGrabTex, shipyardTex] = await Promise.all([animTextures(squid), animTextures(squidGrab), blobTexture(shipyard.image)]);
   // War factories (naval shipyards on a naval course) stand among the battlefield's buildings, drawn and sorted as
   // `placeObjects` places a building; the editor shows its draft's while the course maker moves them.
@@ -396,7 +401,7 @@ async function main() {
   // Labels sit on their own layer over everything, at a constant screen size: number chips zoomed out, names zoomed in.
   const tags = new Container();
   world.addChild(tags);
-  const views = new Map<Racer, { view: Container; shadow: Sprite; body: Sprite; turret: Sprite; fire: Sprite; grab: Sprite; effects: Graphics; tag: Container; chip: Graphics; label: Text; hide: ReturnType<typeof silhouette>; prev: { x: number; y: number }; shown: { x: number; y: number } | undefined; throw: { of: Racer['knock']; path: { x: number; y: number }[] } | undefined }>();
+  const views = new Map<Racer, { view: Container; shadow: Sprite; body: Sprite; turret: Sprite; fire: Sprite; grab: Sprite; effects: Graphics; tag: Container; chip: Graphics; label: Text; hide: ReturnType<typeof silhouette>; prev: { x: number; y: number }; wake: Ripple[]; shown: { x: number; y: number } | undefined; throw: { of: Racer['knock']; path: { x: number; y: number }[] } | undefined }>();
   const viewOf = (r: Racer) => {
     let v = views.get(r);
     if (!v) {
@@ -417,7 +422,7 @@ async function main() {
       grab.anchor.set(0.5);
       view.addChild(effects, body, turret, fire, grab);
       things.addChild(view);
-      views.set(r, (v = { view, shadow, body, turret, fire, grab, effects, tag, chip, label, hide: silhouette(view, depth, readable(colourOf(r))), prev: { x: r.tank!.x, y: r.tank!.y }, shown: undefined, throw: undefined }));
+      views.set(r, (v = { view, shadow, body, turret, fire, grab, effects, tag, chip, label, hide: silhouette(view, depth, readable(colourOf(r))), prev: { x: r.tank!.x, y: r.tank!.y }, wake: [], shown: undefined, throw: undefined }));
     }
     return v;
   };
@@ -457,6 +462,10 @@ async function main() {
     for (let n = 0; n < ticks; n++) {
       for (const [r, v] of views) v.prev = { x: r.tank!.x, y: r.tank!.y };
       tickRace(race);
+      if (race.course.file.type === 'naval') for (const [r, { prev, wake }] of views) {
+        const t = r.tank!;
+        dropRipple(wake, { x: prev.x / LEPTONS_PER_CELL, y: prev.y / LEPTONS_PER_CELL }, { x: t.x / LEPTONS_PER_CELL, y: t.y / LEPTONS_PER_CELL, facing: t.facing }, race.frame);
+      }
     }
     naval = race.course.file.type === 'naval';
     ({ body: hullTex, shadowTex, shadowAnchor, shadowAt } = naval ? looks.naval : looks.land);
@@ -488,6 +497,16 @@ async function main() {
     nukeFlash.scale.set(app.screen.width, app.screen.height);
     if (sinceNuke < 0.5) world.position.set(world.position.x + (Math.random() - 0.5) * 24 * (1 - sinceNuke / 0.5), world.position.y + (Math.random() - 0.5) * 24 * (1 - sinceNuke / 0.5));
     const ordered = standings(race), now = race.frame + a, playing = playingEvent(race);
+    // Each ripple of a wake plays WAKE1's frames where it was dropped.
+    let wakesUsed = 0;
+    for (const { wake } of views.values()) for (const { x, y, at } of wake) {
+      const tex = wakeTex[Math.floor((now - at) / WAKE_FRAME)];
+      if (!tex) continue;
+      const sprite = (wakes.children[wakesUsed++] as Sprite | undefined) ?? wakes.addChild(Object.assign(new Sprite(), { anchor: 0.5, scale: WAKE_SCALE, alpha: WAKE_ALPHA }));
+      const p = ground(x, y);
+      Object.assign(sprite, { texture: tex, visible: true }).position.set(p.x, p.y);
+    }
+    for (let i = wakesUsed; i < wakes.children.length; i++) wakes.children[i]!.visible = false;
     // The Magnetron playing or last landed: the frame its turn came, and the frame it let go (Infinity while it holds).
     const magnetronTurn = latestEvent(race)?.event === 'magnetron' ? latestEvent(race) : undefined;
     const beamOn = magnetronTurn && magnetronTurn.lands! - BIG_EVENTS.magnetron.buildUp * TICK_HZ, letGo = !magnetronTurn ? undefined : magnetronTurn === playing ? Infinity : magnetronTurn.lands;

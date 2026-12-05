@@ -56,6 +56,10 @@ _Avoid_: Unit, vehicle, car
 The vessel a racer or bot drives on a naval course: an Allied Destroyer. Every rule for tanks holds for ships unless it names an exception. A ship keeps its whole hull clear of land and other ships, turns included, so it only takes bends it can turn in, and the first ship to a gap one hull wide goes through while the others wait. On open water each ship sails its own line to a point of its own beside the next waypoint, so the field spreads out and ships pass slower or stopped ones.
 _Avoid_: Boat, destroyer (as the general term)
 
+**Wake**:
+The trail of foam ripples a sailing ship leaves behind its stern, as the game draws it: one every short stretch sailed, each spreading and fading where it lies, so the trail follows the ship's path through turns. A stopped ship leaves none.
+_Avoid_: Wash, trail ring
+
 **Bot**:
 A tank in the race that no racer owns, added to fill a thin field and labelled as a bot; it competes and places like any other tank.
 _Avoid_: AI racer, NPC, racer

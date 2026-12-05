@@ -41,7 +41,7 @@ Requirements:
 - All art and sound are read from the operator's stock install, as for the Rhino. Nothing is shipped.
 - The ship is `dest.vxl`/`.hva`, a single turretless, house-coloured voxel, drawn through the hull-only voxel path (32 facings and a shadow).
 - The ship has its own footprint, not the Rhino's, and is drawn at **reduced scale**: bigger than a Rhino but smaller than true scale (about 2.25 times a Rhino's length). The owner gave about 1.5 times as an example.
-- The wake is our own foam, drawn in code along the ship's path ([#298](https://github.com/p0mz0r/chrono-battlefield/issues/298)). The stock `WAKE1` is not used. *(The first white ring round the hull read as a selection ring and was removed; ships draw no wake until #298.)*
+- The wake is the stock `WAKE1`, as the game draws it ([#298](https://github.com/p0mz0r/chrono-battlefield/issues/298), `docs/research/ship-wake-in-game.md`): a ripple dropped at the stern every 0.75 cells sailed, playing out where it lies, so the trail bends through turns. It is `conquer.mix`'s 15-frame `wake1.shp` (not the temperate theater MIX's) in `anim.pal`, at 75 %. *(The first white ring round the hull read as a selection ring and was removed.)*
 - The giant squid uses `sqd.shp` (swim, punch) and the eight `sqdg` grab animations in the unit palette. The held ship rocks in code; there are no stock shake frames.
 - The naval shipyard draws as a building (4×4 foundation). A squid appears at foundation offset (4,2), facing +x.
 - Water hits replace craters: splash = `SplashList[min(dmg/35, 2)]` (`h2o_exp1`-`3`).
