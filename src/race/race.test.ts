@@ -1978,6 +1978,45 @@ describe('naval race', () => {
     expect(race.racers.some((r) => r.knock), 'a bomb knocked a ship back').toBe(true);
   });
 
+  /** Ships on the straight beside a naval shipyard north of row 6: foundation (10-13, 0-3), range centre (12, 2), squids out at (14, 2). */
+  const shipyard = (ships: [x: number, y: number, face: number][]) => placed(openSea(), { ...straight(), factories: [[10, 0]] }, ships);
+  /** The race frame a squid grabs on, within `seconds`, or 0. */
+  const grab = (race: Race, seconds = 10) => {
+    for (let i = 0; i < seconds * TICK_HZ; i++) { tickRace(race); if (race.sounds.splice(0).includes('droneLatch')) return race.frame; }
+    return 0;
+  };
+
+  it('sends a giant squid that holds its ship still for what a drone latch costs, then lets go with 30 s of drone immunity', () => {
+    const race = shipyard([[14, 6, 2]]), ship = race.racers[0]!, tank = ship.tank!;
+    tank.stunnedUntil = 0;
+    const grabbed = grab(race);
+    expect(grabbed).toBeGreaterThan(0);
+    // A drone latch leaves a tank at a fifth of its speed for 5 s: 4 s of driving lost, so the squid holds it 4 s.
+    const hold = 5 * (1 - 0.2) * TICK_HZ, at = [tank.x, tank.y, tank.facing];
+    for (let f = grabbed + 1; f < grabbed + hold; f++) { tickRace(race); expect([tank.x, tank.y, tank.facing], `frame ${f}`).toEqual(at); }
+    expect(tank.speedFactor).toBe(1);
+    ticks(race, TICK_HZ / 2);
+    expect(tank.x).toBeGreaterThan(at[0]!);
+    expect(ship.droneImmunityUntil).toBe(grabbed + hold + 30 * TICK_HZ);
+  });
+
+  it('sends no squid at a shielded ship or one with drone immunity, and a shield raised in its grip makes it let go at once', () => {
+    const race = shipyard([[14, 6, 2], [14, 9, 2]]), [a, b] = race.racers as [Racer, Racer];
+    a.shieldUntil = Infinity;
+    b.droneImmunityUntil = Infinity;
+    expect(grab(race)).toBe(0);
+    expect(race.drones).toEqual([]);
+    a.shieldUntil = 0;
+    a.tank!.stunnedUntil = 0;
+    expect(grab(race)).toBeGreaterThan(0);
+    const x = a.tank!.x;
+    a.shieldUntil = race.frame + 6 * TICK_HZ;
+    tickRace(race);
+    expect(a.droneImmunityUntil).toBe(race.frame + 30 * TICK_HZ);
+    ticks(race, TICK_HZ / 2);
+    expect(a.tank!.x).toBeGreaterThan(x);
+  });
+
   it('sinks the Tesla tank after it fires and the Desolator after it leaves its radiation, each with a sinking sound', () => {
     const race = placed(openSea(), straight(), [[20, 6, 2], [10, 6, 2]]);
     for (const r of race.racers) r.tank!.stunnedUntil = 0;

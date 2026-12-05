@@ -57,6 +57,13 @@ export interface CourseArt {
   /** The Soviet war factory (`NAWEAP`) at rest, as the battlefield draws a building, and its terror drone (`dron`), every SHP frame. */
   warFactory: Encoded<ObjectImage>;
   drone: Sprite;
+  /**
+   * A naval course's: the Soviet naval shipyard (`NAYARD`) at rest, its giant squid (`sqd`: 8 facings × 20 swim frames
+   * first) and the squid's grab (`sqdg`, 240 frames), both in the unit palette.
+   */
+  shipyard: Encoded<ObjectImage>;
+  squid: Sprite;
+  squidGrab: Sprite;
 }
 
 type Tank = { body: Sprite; turret: Sprite; pivot: readonly [number, number, number] };
@@ -131,6 +138,9 @@ export async function loadCourse(read: ReadFile, mapPath: string): Promise<{ map
       engineer: (async () => { const art = prerenderBridgeActor(vfs, map.theater, 'engineer'); return { ...await sprite(art), sequence: art.sequence }; })(),
       warFactory: (async () => { const { rgba, ...image } = buildingImage(new Stock(map, vfs), 'NAWEAP'); return { ...image, image: await webp(rgba, image.width, image.height) }; })(),
       drone: sprite(prerenderAnim(vfs, 'dron', map.theater)),
+      shipyard: (async () => { const { rgba, ...image } = buildingImage(new Stock(map, vfs), 'NAYARD'); return { ...image, image: await webp(rgba, image.width, image.height) }; })(),
+      squid: sprite(prerenderAnim(vfs, 'sqd', map.theater)),
+      squidGrab: sprite(prerenderAnim(vfs, 'sqdg', map.theater)),
       images: encoded,
       obstacleImages: (async () => Object.fromEntries(await Promise.all(Object.entries(obstacleImages).map(async ([kind, facings]) =>
         [kind, await Promise.all(facings.map(async ({ rgba, ...i }) => ({ ...i, image: await webp(rgba, i.width, i.height) })))] as const))))(),

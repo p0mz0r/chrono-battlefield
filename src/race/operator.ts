@@ -163,7 +163,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     }
   };
   toggles(verbs, VERBS, choices.enabled, (verb) => verb);
-  toggles(chaos, CHAOS, choices.chaos, (c) => c === 'hype' ? 'hype meter & nuke' : c === 'warFactory' ? 'war factories' : BIG_EVENTS[c as keyof typeof BIG_EVENTS].label.toLowerCase());
+  toggles(chaos, CHAOS, choices.chaos, (c) => c === 'hype' ? 'hype meter & nuke' : c === 'warFactory' ? 'war factories & naval shipyards' : BIG_EVENTS[c as keyof typeof BIG_EVENTS].label.toLowerCase());
   const checked = (set: HTMLFieldSetElement) => [...set.querySelectorAll<HTMLInputElement>('input:checked')].map((box) => box.name);
   // Release courses that differ from the operator's file (#270): ticked ones replace it, the rest stay unasked
   // until a release changes them again. A replaced one re-imports on the reload, under the same id.

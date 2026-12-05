@@ -196,6 +196,14 @@ describe('a naval course', () => {
     expect(inspectCourse(naval(), bytes, beached).errors).toEqual(['Start 1 has no room for a ship.', 'Start 2 has no room for a ship.']);
   });
 
+  it('places a naval shipyard only on open water: its 4×4 foundation and the cell east of it its squids swim out of', () => {
+    const island = sea((x, y) => !(x >= 14 && x < 18 && y >= 9 && y < 13)); // land at (14-17, 9-12)
+    const draft = { ...naval(), factories: [[6, 14]] as [number, number][] };
+    expect(inspectCourse(draft, bytes, island).errors).toEqual([]);
+    draft.factories = [[6, 14], [14, 9], [10, 8]]; // the third's squids would swim out at (14, 10), onto the land
+    expect(inspectCourse(draft, bytes, island).errors).toEqual(['Naval shipyard 2 needs open water.', 'Naval shipyard 3 needs a clear way out on its east side.']);
+  });
+
   it('rejects a route a ship can only take by clipping a bend too tight for its hull', () => {
     // The start basin drains south through a one-cell channel that bends east at (5, 15) into the finish basin.
     const basins = (x: number, y: number) => (y < 8 && x < 12) || (x >= 16 && y >= 12);
@@ -271,7 +279,7 @@ describe('course obstacles (#289)', () => {
     g.land[30 * N + 3] = 'Beach';
     const draft = { ...across([{ kind: 'reef', at: [2, 29] }, { kind: 'reef', at: [29, 25] }]), waypoints: [[30, 26]] as [number, number][] };
     expect(inspectCourse(draft, bytes, g).errors).toContain('Obstacle 1 must be on open water.');
-    expect(inspectCourse(draft, bytes, g).errors).toContain('Obstacle 2 covers a start cell, waypoint, fork cell, the finish or a war factory.');
+    expect(inspectCourse(draft, bytes, g).errors).toContain('Obstacle 2 covers a start cell, waypoint, fork cell, the finish or a naval shipyard.');
   });
 
   it('fails validation when an obstacle cuts every route to the finish', () => {
