@@ -1,6 +1,6 @@
-import { addTank, bow, createField, drivable, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, poseOf, random, reaches, SHIP_HULL, spotSpeed, stepTo, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
+import { addTank, bow, createField, drivable, DRONE_SPEED, findLanding, findRoute, isDriving, LEPTONS_PER_CELL, moveTank, orderMove, poseOf, random, reaches, SHIP_HULL, spotSpeed, stepTo, STEPS, tick, TICK_HZ, type Cell, type CellGrid, type Field, type Spot, type Tank } from '../movement/index.js';
 import type { LandType } from '../battlefield/grid.js';
-import { courseProgress, factoryCentre, factoryDoor, forkProgress, startFacing, type Course } from './course.js';
+import { courseProgress, factoryCentre, factoryDoor, forkProgress, foundationOf, startFacing, type Course } from './course.js';
 import { bridgeInProgress, repairBridge, tickBridges, toggleBridge, type BridgeAction, type BridgeGrid } from './bridge.js';
 
 // The headless race (#6 rules, #8 chat contract): plain data stepped by `tickRace`, no rendering.
@@ -109,6 +109,8 @@ export const DESOLATOR = { ahead: 12, radius: 5, centre: 0.25, lasts: 15 } as co
  * of drone immunity after it lets go, and the speed factor it leaves its tank at.
  */
 export const WAR_FACTORY = { range: 6, every: 5, latch: 5, immune: 30, speed: 0.2 } as const;
+/** Seconds a giant squid holds its ship still (#292): the driving a drone's latch costs, so it always costs what a drone costs. */
+export const SQUID_HOLD = WAR_FACTORY.latch * (1 - WAR_FACTORY.speed);
 
 /**
  * The Tesla tank and the Desolator sink in place on a naval course (#291): seconds after the Tesla tank fires (its discharge) and after the
@@ -122,7 +124,7 @@ export interface Sink { kind: 'tesla' | 'desolator'; x: number; y: number; at: n
 /** Starts `kind` sinking at (x, y) `SINK[kind]` s from now, on a naval course only. */
 const sink = (race: Race, kind: Sink['kind'], x: number, y: number) => { if (race.field.hull) race.sinks.push({ kind, x, y, at: race.frame + Math.round(SINK[kind] * TICK_HZ) }); };
 
-/** A terror drone driving from its war factory to its target tank. */
+/** A terror drone driving from its war factory to its target tank, or on a naval course a giant squid swimming from its naval shipyard. */
 export interface Drone {
   /** Index into `course.factories`. */
   factory: number;
@@ -250,7 +252,7 @@ export interface Racer {
   shieldUntil: number;
   stunUntil: number;
   immunityUntil: number;
-  /** Race frame its terror drone lets go on; drone immunity then runs to `droneImmunityUntil`. */
+  /** Race frame its terror drone (giant squid) lets go on; drone immunity then runs to `droneImmunityUntil`. */
   dronedUntil: number;
   droneImmunityUntil: number;
   protectedUntil: number;
@@ -1181,9 +1183,11 @@ function drive(race: Race) {
   for (const s of race.sinks) if (s.at === race.frame) race.sounds.push('sink');
   // A shield raised with a terror drone on cancels it: the drone lets go, and drone immunity runs from then.
   for (const r of race.racers) if (r.dronedUntil > race.frame && r.shieldUntil > race.frame) Object.assign(r, { dronedUntil: race.frame, droneImmunityUntil: race.frame + WAR_FACTORY.immune * TICK_HZ });
-  for (const r of race.racers) if (r.tank) r.tank.speedFactor = (r.boostUntil > race.frame ? 1.5 : 1) * irradiated(race, r) * (r.dronedUntil > race.frame ? WAR_FACTORY.speed : 1);
+  for (const r of race.racers) if (r.tank) r.tank.speedFactor = (r.boostUntil > race.frame ? 1.5 : 1) * irradiated(race, r) * (r.dronedUntil > race.frame && !field.hull ? WAR_FACTORY.speed : 1);
   if (race.chaos.has('warFactory')) warFactories(race);
   race.drones = race.drones.filter((d) => driveDrone(race, d));
+  // A giant squid holds its ship still a frame at a time, so a shield raised in its grip frees it at once.
+  if (field.hull) for (const r of race.racers) if (r.tank && r.dronedUntil > race.frame) r.tank.stunnedUntil = Math.max(r.tank.stunnedUntil, field.frame + 1);
   // A missile homes on its target, stuns every tank in its way there and beyond, then flies off; a shield spares only
   // the tank it is on.
   for (let i = race.missiles.length - 1; i >= 0; i--) {
@@ -1283,18 +1287,19 @@ function drive(race: Race) {
   }
 }
 
-/** Each war factory whose time has come sets off a terror drone for a random eligible tank in range, if any. */
+/** Each war factory (naval shipyard) whose time has come sets off a terror drone (giant squid) for a random eligible tank in range, if any. */
 function warFactories(race: Race): void {
+  const size = foundationOf(race.course.file);
   race.course.factories.forEach((f, i) => {
     if (race.frame < (race.factoryNext[i] ?? 0)) return;
-    const centre = factoryCentre(f), door = factoryDoor(f);
+    const centre = factoryCentre(f, size), door = factoryDoor(f, size);
     const eligible = race.racers.filter((r) => r.finishedAt === undefined && r.tank && r.shieldUntil <= race.frame &&
       r.dronedUntil <= race.frame && r.droneImmunityUntil <= race.frame && !race.drones.some((d) => d.target === r) &&
       Math.hypot(r.tank.x / LEPTONS_PER_CELL - centre.x, r.tank.y / LEPTONS_PER_CELL - centre.y) <= WAR_FACTORY.range &&
       findRoute(race.field.grid, door, r.tank.cell) !== undefined);
     if (!eligible.length) return;
     const target = eligible[Math.floor(random(race.field) * eligible.length)]!;
-    race.drones.push({ factory: i, target, x: door.x + 0.5, y: door.y + 0.5, at: door, from: door, path: [], goal: undefined, facing: 4 });
+    race.drones.push({ factory: i, target, x: door.x + 0.5, y: door.y + 0.5, at: door, from: door, path: [], goal: undefined, facing: race.field.hull ? 2 : 4 }); // a squid faces +x
     race.factoryNext[i] = race.frame + WAR_FACTORY.every * TICK_HZ;
     race.sounds.push('droneOut');
   });
@@ -1320,7 +1325,7 @@ function driveDrone(race: Race, d: Drone): boolean {
     // In the tank's cell: straight onto it.
     if (!toward(tank.x / LEPTONS_PER_CELL, tank.y / LEPTONS_PER_CELL)) return true;
     if (r.shieldUntil <= race.frame && r.droneImmunityUntil <= race.frame) {
-      r.dronedUntil = race.frame + WAR_FACTORY.latch * TICK_HZ;
+      r.dronedUntil = race.frame + Math.round((race.field.hull ? SQUID_HOLD : WAR_FACTORY.latch) * TICK_HZ);
       r.droneImmunityUntil = r.dronedUntil + WAR_FACTORY.immune * TICK_HZ;
       race.sounds.push('droneLatch');
     }
@@ -1333,7 +1338,10 @@ function driveDrone(race: Race, d: Drone): boolean {
     d.goal = { ...tank.cell };
   }
   // ponytail: a step ends at the cell centre, so a drone loses the rest of that frame's move; carry it over if drones look slow.
-  if (!toward(d.at.x + 0.5, d.at.y + 0.5)) return true;
+  // One already past its cell's centre on its way on (it went straight for a tank that has just left the cell) never turns back to it.
+  const ahead = d.path[0] === undefined ? undefined : STEPS[d.path[0]]!;
+  const past = ahead && droneSpot(d) === d.at && (d.at.x + 0.5 - d.x) * ahead.x + (d.at.y + 0.5 - d.y) * ahead.y < 0;
+  if (!past && !toward(d.at.x + 0.5, d.at.y + 0.5)) return true;
   const face = d.path.shift(), next = face === undefined ? undefined : stepTo(grid, d.at, face);
   if (next) [d.from, d.at, d.facing] = [d.at, next, face!];
   else d.goal = undefined; // the grid changed under it (a bridge went): route again

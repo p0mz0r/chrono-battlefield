@@ -27,7 +27,7 @@ export interface CourseFile {
   finish: XY;
   /** One cell of each bridge in play, `B1`… in the order the ideal line meets them. */
   bridges: XY[];
-  /** War factories (#207): the north (top-left) cell of each one's foundation. Missing in older files means none. */
+  /** War factories (#207), naval shipyards on a naval course (#292): the north (top-left) cell of each one's foundation. Missing in older files means none. */
   factories?: XY[];
   /** Land (tanks) or naval (ships, water only). Missing means land, so the editor writes it only for a naval course. */
   type?: 'land' | 'naval';
@@ -106,12 +106,19 @@ export function courseGrid<G extends MapGrid>(file: Pick<CourseFile, 'name' | 't
 
 /** A war factory's foundation in cells, x by y (artmd `[NAWEAP] Foundation=5x3`). */
 export const FACTORY_SIZE = [5, 3] as const;
+/** A naval shipyard's (artmd `[NAYARD] Foundation=4x4`). */
+export const SHIPYARD_SIZE = [4, 4] as const;
+/** The foundation of a course's war factories: a naval course's are naval shipyards. */
+export const foundationOf = (file: Pick<CourseFile, 'type'>): readonly [number, number] => file.type === 'naval' ? SHIPYARD_SIZE : FACTORY_SIZE;
 /** The point (cells) a war factory's range is measured from: the middle of its foundation. */
-export const factoryCentre = (f: Cell) => ({ x: f.x + FACTORY_SIZE[0] / 2, y: f.y + FACTORY_SIZE[1] / 2 });
-/** The cell a war factory's terror drones drive out onto: in front of its vehicle bay door, east of its middle row. */
-export const factoryDoor = (f: Cell): Spot => ({ x: f.x + FACTORY_SIZE[0], y: f.y + (FACTORY_SIZE[1] >> 1), deck: false });
+export const factoryCentre = (f: Cell, size: readonly [number, number]) => ({ x: f.x + size[0] / 2, y: f.y + size[1] / 2 });
+/**
+ * The cell a war factory's terror drones drive out onto: in front of its vehicle bay door, east of its middle row. A naval
+ * shipyard's squids swim out of the same place, its offset (4, 2), as RA2 launches a sub (docs/research/naval-effects-in-game.md on research/naval-effects-in-game).
+ */
+export const factoryDoor = (f: Cell, size: readonly [number, number]): Spot => ({ x: f.x + size[0], y: f.y + (size[1] >> 1), deck: false });
 /** Ground cell indices of a war factory's foundation. */
-export const factoryCells = (grid: { width: number }, f: Cell) => Array.from({ length: FACTORY_SIZE[0] * FACTORY_SIZE[1] }, (_, i) => (f.y + Math.floor(i / FACTORY_SIZE[0])) * grid.width + f.x + i % FACTORY_SIZE[0]);
+export const factoryCells = (grid: { width: number }, f: Cell, size: readonly [number, number]) => Array.from({ length: size[0] * size[1] }, (_, i) => (f.y + Math.floor(i / size[0])) * grid.width + f.x + i % size[0]);
 
 /** Ground cell indices an obstacle covers and those of them it blocks; throws if the battlefield has no such kind or it leaves the map. */
 export function obstacleCells(grid: MapGrid, o: CourseObstacle): { covered: number[]; blocked: number[] } {
@@ -158,7 +165,7 @@ export function loadCourse(file: CourseFile, mapBytes: Uint8Array, mapGrid: MapG
   const hash = mapHash(mapBytes);
   if (hash !== file.mapHash) throw new Error(`Course "${file.name}" is for another version of ${file.map}: map hash ${hash}, course expects ${file.mapHash}`);
   const raced = courseGrid(file, mapGrid), factories = (file.factories ?? []).map(cell);
-  const blockedCells = [...factories.flatMap((f) => factoryCells(raced, f)), ...(file.obstacles ?? []).flatMap((o) => obstacleCells(mapGrid, o).blocked)];
+  const blockedCells = [...factories.flatMap((f) => factoryCells(raced, f, foundationOf(file))), ...(file.obstacles ?? []).flatMap((o) => obstacleCells(mapGrid, o).blocked)];
   const grid = blockedCells.length ? withBlocked(raced, blockedCells) : raced;
   const { points: waypoints, sources } = unroll(file), finish = cell(file.finish), startGrid = file.startGrid.map(cell);
   // The ideal line through `points`, start grid cell 0 to the finish cell.

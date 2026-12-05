@@ -1,6 +1,6 @@
 import { WATER, type CellGrid } from '../battlefield/grid.js';
 import { drivable, findRoute, hullFits, hullsOverlap, SHIP_HULL, spotSpeed, STEPS, type Cell } from '../movement/index.js';
-import { courseGrid, FACTORY_SIZE, factoryCells, factoryDoor, finishAreaOf, loadCourse, mapHash, obstacleCells, startFacing, type Course, type CourseFile, type LinePoint } from './course.js';
+import { courseGrid, factoryCells, factoryDoor, finishAreaOf, foundationOf, loadCourse, mapHash, obstacleCells, startFacing, type Course, type CourseFile, type LinePoint } from './course.js';
 import type { Race } from './race.js';
 
 /** The editor's working copy: a new course has no finish until the course maker places one. */
@@ -91,37 +91,39 @@ export function inspectCourse(draft: CourseDraft, bytes: Uint8Array, mapGrid: Ce
 /**
  * Where war factories have no room: each foundation must fit on the map on flat, clear drivable ground off bridges, overlap
  * no other factory and stay off the start cells and finish area. A factory is a building, so the ideal line routes round it.
+ * On a naval course they are naval shipyards, and `grid` (the naval grid) makes that ground open water.
  */
 function factoryErrors(file: CourseFile, grid: CellGrid): string[] {
-  const errors: string[] = [], taken = new Set<number>(), w = grid.width;
+  const errors: string[] = [], taken = new Set<number>(), w = grid.width, size = foundationOf(file), naval = file.type === 'naval';
   const onCourse = new Set([...file.startGrid.map(([x, y]) => y * w + x), ...finishAreaOf(grid, { x: file.finish[0], y: file.finish[1] })]);
+  const name = (n: number) => `${naval ? 'Naval shipyard' : 'War factory'} ${n + 1}`;
   for (const [n, [x, y]] of (file.factories ?? []).entries()) {
-    const label = `War factory ${n + 1}`, cells = factoryCells(grid, { x, y });
-    if (x + FACTORY_SIZE[0] > w || y + FACTORY_SIZE[1] > grid.height) { errors.push(`${label} does not fit on the map.`); continue; }
+    const label = name(n), cells = factoryCells(grid, { x, y }, size);
+    if (x + size[0] > w || y + size[1] > grid.height) { errors.push(`${label} does not fit on the map.`); continue; }
     if (cells.some((i) => taken.has(i))) errors.push(`${label} overlaps another.`);
-    else if (cells.some((i) => !drivable(grid, i % w, Math.floor(i / w)) || grid.bridge[i]! >= 0 || grid.deck[i]! >= 0)) errors.push(`${label} needs clear drivable ground.`);
+    else if (cells.some((i) => !drivable(grid, i % w, Math.floor(i / w)) || grid.bridge[i]! >= 0 || grid.deck[i]! >= 0)) errors.push(`${label} needs ${naval ? 'open water' : 'clear drivable ground'}.`);
     else if (cells.some((i) => grid.ramp[i] || grid.level[i] !== grid.level[cells[0]!])) errors.push(`${label} needs flat ground.`);
     else if (cells.some((i) => onCourse.has(i))) errors.push(`${label} is on the course.`);
     for (const i of cells) taken.add(i);
   }
-  // Its terror drones drive out of the door, which no factory may stand in front of.
+  // Its terror drones (giant squids) drive (swim) out of the door, which no factory may stand in front of.
   for (const [n, [x, y]] of (file.factories ?? []).entries()) {
-    const door = factoryDoor({ x, y }), i = door.y * w + door.x;
-    if (x + FACTORY_SIZE[0] > w || y + FACTORY_SIZE[1] > grid.height) continue;
-    if (!drivable(grid, door.x, door.y) || grid.deck[i]! >= 0 || taken.has(i)) errors.push(`War factory ${n + 1} needs a clear way out on its east side.`);
+    const door = factoryDoor({ x, y }, size), i = door.y * w + door.x;
+    if (x + size[0] > w || y + size[1] > grid.height) continue;
+    if (!drivable(grid, door.x, door.y) || grid.deck[i]! >= 0 || taken.has(i)) errors.push(`${name(n)} needs a clear way out on its east side.`);
   }
   return errors.sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]));
 }
 
 /**
  * Where course obstacles don't belong (#289): each must lie wholly on open, level water off bridges, clear of the start cells, waypoints,
- * fork cells, finish area, war factories and other obstacles.
+ * fork cells, finish area, naval shipyards and other obstacles.
  */
 function obstacleErrors(file: CourseFile, grid: CellGrid): string[] {
   const errors: string[] = [], taken = new Set<number>(), w = grid.width, at = ([x, y]: [number, number]) => y * w + x;
   const onCourse = new Set([...file.startGrid, ...file.waypoints, ...(file.forks ?? []).flatMap((f) => f.via)].map(at));
   if (file.finish) for (const i of finishAreaOf(courseGrid(file, grid), { x: file.finish[0], y: file.finish[1] })) onCourse.add(i);
-  for (const f of file.factories ?? []) for (const i of factoryCells(grid, { x: f[0], y: f[1] })) onCourse.add(i);
+  for (const f of file.factories ?? []) for (const i of factoryCells(grid, { x: f[0], y: f[1] }, foundationOf(file))) onCourse.add(i);
   if (file.obstacles?.length && file.type !== 'naval') return ['Obstacles belong to a naval course.'];
   for (const [n, o] of (file.obstacles ?? []).entries()) {
     const label = `Obstacle ${n + 1}`;
@@ -130,7 +132,7 @@ function obstacleErrors(file: CourseFile, grid: CellGrid): string[] {
     if (covered.some((i) => grid.land[i] !== 'Water' || grid.blocked[i] || grid.bridge[i]! >= 0 || grid.deck[i]! >= 0)) errors.push(`${label} must be on open water.`);
     else if (covered.some((i) => grid.level[i] !== grid.level[at(o.at)])) errors.push(`${label} needs level water.`);
     else if (covered.some((i) => taken.has(i))) errors.push(`${label} overlaps another.`);
-    else if (covered.some((i) => onCourse.has(i))) errors.push(`${label} covers a start cell, waypoint, fork cell, the finish or a war factory.`);
+    else if (covered.some((i) => onCourse.has(i))) errors.push(`${label} covers a start cell, waypoint, fork cell, the finish or a naval shipyard.`);
     for (const i of covered) taken.add(i);
   }
   return errors;

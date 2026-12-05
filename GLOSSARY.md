@@ -37,7 +37,7 @@ The on-stream screen between races where the operator picks the course and the r
 _Avoid_: Lobby, menu, settings
 
 **Chaos options**:
-Race setup's on/off switches for the hype meter (and with it the nuke), for each paid event and for the course's war factories, all on by default. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears. A paid event's switch never stops a cheer bought in the Twitch extension: that one always plays.
+Race setup's on/off switches for the hype meter (and with it the nuke), for each paid event and for the course's war factories (naval shipyards on a naval course), all on by default. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears. A paid event's switch never stops a cheer bought in the Twitch extension: that one always plays.
 _Avoid_: Chaos meter, event settings
 
 **Join window**:
@@ -109,7 +109,7 @@ A war factory's counterpart on a naval course: a Soviet naval shipyard the cours
 _Avoid_: War factory, shipyard drone base
 
 **Giant squid**:
-A terror drone's counterpart on a naval course: it swims from a naval shipyard to a random ship in range that has no drone immunity or shield, grabs it, and holds it still, shaking, for as long as a terror drone's slowing would cost; it never destroys the ship. Every other terror drone rule holds for it.
+A terror drone's counterpart on a naval course: it swims from a naval shipyard to a random ship in range that has no drone immunity or shield, grabs it, and holds it still, rocking, for as long as a terror drone's slowing would cost; it never destroys the ship. Every other terror drone rule holds for it.
 _Avoid_: Kraken, octopus, terror drone
 
 **Target protection**:
