@@ -6,6 +6,8 @@ release page show these sections.
 
 ## Unreleased
 
+## 0.4.0
+
 - **Logo:** first-run setup opens with a branded welcome, and the Windows launcher now carries the Rhino Race icon.
 
 - **Channel-point rewards:** setup's Twitch login step (Streamer.bot step with Streamer.bot) now lists the Magnetron and Tesla strike rewards with their cost, which you change there; Twitch's dashboard can't edit rewards an app made. With Twitch direct you can also create a missing reward or delete one, its waiting redemptions refunded first. **Streamer.bot operators: re-import the Rhino Race settle action** from setup's Streamer.bot step for cost changes to work; the old one ignores them.
