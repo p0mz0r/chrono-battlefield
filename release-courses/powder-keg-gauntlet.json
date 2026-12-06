@@ -1,0 +1,103 @@
+{
+  "name": "Powder Keg Gauntlet",
+  "map": "PowdrKeg.mmx",
+  "mapHash": "crc32:52758b92",
+  "source": "install",
+  "author": "Westwood Studios",
+  "link": "",
+  "startGrid": [
+    [
+      122,
+      22
+    ],
+    [
+      124,
+      24
+    ],
+    [
+      123,
+      20
+    ],
+    [
+      126,
+      23
+    ],
+    [
+      122,
+      24
+    ],
+    [
+      125,
+      19
+    ],
+    [
+      127,
+      21
+    ],
+    [
+      121,
+      20
+    ],
+    [
+      126,
+      25
+    ],
+    [
+      120,
+      22
+    ]
+  ],
+  "waypoints": [
+    [
+      20,
+      120
+    ]
+  ],
+  "laps": [],
+  "finish": [
+    128,
+    200
+  ],
+  "bridges": [],
+  "factories": [
+    [
+      88,
+      58
+    ],
+    [
+      36,
+      104
+    ],
+    [
+      84,
+      186
+    ]
+  ],
+  "type": "naval",
+  "obstacles": [
+    {
+      "kind": "cruise",
+      "at": [
+        90,
+        46
+      ],
+      "facing": 1
+    },
+    {
+      "kind": "tug",
+      "at": [
+        40,
+        140
+      ],
+      "facing": 3
+    },
+    {
+      "kind": "cdest",
+      "at": [
+        50,
+        163
+      ],
+      "facing": 3
+    }
+  ]
+}

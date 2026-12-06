@@ -1,0 +1,98 @@
+{
+  "name": "Instinct Ring",
+  "map": "Killer.mmx",
+  "mapHash": "crc32:e38fd4ad",
+  "source": "install",
+  "author": "Westwood Studios",
+  "link": "",
+  "startGrid": [
+    [
+      100,
+      30
+    ],
+    [
+      100,
+      28
+    ],
+    [
+      98,
+      30
+    ],
+    [
+      102,
+      30
+    ],
+    [
+      100,
+      32
+    ],
+    [
+      98,
+      28
+    ],
+    [
+      102,
+      28
+    ],
+    [
+      98,
+      32
+    ],
+    [
+      102,
+      32
+    ],
+    [
+      100,
+      26
+    ]
+  ],
+  "waypoints": [
+    [
+      27,
+      90
+    ],
+    [
+      101,
+      170
+    ],
+    [
+      172,
+      100
+    ]
+  ],
+  "laps": [],
+  "finish": [
+    88,
+    22
+  ],
+  "bridges": [
+    [
+      64,
+      66
+    ]
+  ],
+  "factories": [
+    [
+      163,
+      111
+    ]
+  ],
+  "type": "naval",
+  "obstacles": [
+    {
+      "kind": "island-long",
+      "at": [
+        34,
+        68
+      ]
+    },
+    {
+      "kind": "island-small",
+      "at": [
+        27,
+        80
+      ]
+    }
+  ]
+}
