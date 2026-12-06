@@ -1,3 +1,4 @@
+import logo from '../../docs/brand/final/logo-dark.png';
 import mark from '../../docs/brand/final/mark.png';
 import settleImport from '../chat/settleAction.sb?raw';
 import type { LinkStatus } from '../chat/gameLink.js';
@@ -13,13 +14,19 @@ import { canLeave, EXTENSION_ID, overlaySlot, wizardSteps, type RaceForms, type 
 // between races. A change that needs a reload reopens it on the same step.
 /** The game's channel-point rewards (#226). */
 const rewards = Object.values(REWARDS);
-const TITLES: Record<Step, string> = { install: 'Install', chat: 'Chat source', streamerbot: 'Streamer.bot', twitch: 'Twitch login', extension: 'Twitch extension', obs: 'OBS capture', courses: 'Courses', race: 'Race setup', keys: 'Keys', trial: 'Trial race' };
+const TITLES: Record<Step, string> = { welcome: 'Welcome', install: 'Install', chat: 'Chat source', streamerbot: 'Streamer.bot', twitch: 'Twitch login', extension: 'Twitch extension', obs: 'OBS capture', courses: 'Courses', race: 'Race setup', keys: 'Keys', trial: 'Trial race' };
 const dialog = document.createElement('dialog');
 dialog.id = 'setup';
 dialog.className = 'panel setup';
 dialog.setAttribute('aria-label', 'Setup');
 dialog.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>Setup</h1><small class="progress"></small><small>v${__APP_VERSION__}</small></header>
 <ol class="steps" aria-label="Setup steps"></ol><div class="scroll">
+  <section data-step="welcome" class="welcome">
+    <img src="${logo}" alt="Rhino Race: Chrono Battlefield">
+    <h2>Welcome to Rhino Race</h2>
+    <p>Turn your stream into a battlefield race. Viewers join, cheer and unleash chaos while you run the show.</p>
+    <p>Let's find your Red Alert 2 + Yuri's Revenge install, connect your chat and get ready for a trial race. You can try it with bots first.</p>
+  </section>
   <section data-step="install"><h2>Install <b class="chip install-chip"></b></h2>
     <p>The game reads its art, maps and sounds from your own Red Alert 2 + Yuri's Revenge install, in place. It looks for it by itself.</p>
     <ul class="problems report bad"></ul>
@@ -105,6 +112,8 @@ dialog.innerHTML = `<div class="inner"><header><img class="mark" src="${mark}" a
 </div><footer><span class="keys"><kbd>F2</kbd> reopens setup between races</span><button type="button" class="back">Back</button>
   <button type="button" class="primary next">Next</button><button type="button" class="finish">Finish</button><button type="button" class="primary trial">Start a trial race</button></footer></div>
 <style>
+  #setup .welcome { text-align: center; }
+  #setup .welcome img { display: block; width: min(100%, 320px); max-height: 26vh; object-fit: contain; margin: 0 auto; }
   #setup::backdrop { background: #0009; }
   #setup .steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 10px 18px 0; list-style: none; counter-reset: step; }
   #setup .steps button { min-height: 26px; padding: 2px 9px; font-size: 12px; counter-increment: step; }
@@ -139,7 +148,7 @@ const pathInput = $<HTMLInputElement>('input[name=path]');
 const chatInputs = [...dialog.querySelectorAll<HTMLInputElement>('input[name=chat]')];
 const CHAT_KEY = 'rhino-chat-source', DONE_KEY = 'rhino-setup-done';
 let chatLink: ChatSource | undefined, linkStatus: (() => LinkStatus) | undefined, installFound = false, painting: ReturnType<typeof setInterval> | undefined;
-let step: Step = 'install';
+let step: Step = localStorage.getItem(DONE_KEY) ? 'install' : 'welcome';
 let lent: RaceForms | undefined;
 
 /** The chat source picked in setup (ADR 0008): exactly one, or none. */

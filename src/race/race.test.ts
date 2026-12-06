@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findRoute, moveTank, stepTo, type CellGrid, type Spot } from '../movement/index.js';
+import { findRoute, hullFits, hullsOverlap, moveTank, poseOf, stepTo, tankCell, type CellGrid, type Spot } from '../movement/index.js';
 import { courseProgress, loadCourse, mapHash, type CourseFile } from './course.js';
 import { readCourseFile } from './courseFile.js';
 import { CHAT_LOG, CHEER_PRICES, chat, cheerEvent, commandList, createRace, droneSpot, endRace, eventChips, hypeLive, commandBoard, openJoinWindow, paid, REWARDS, secondsLeft, simulateRace, standings, startNow, stopRace, tickRace, type PaidEvent, type Race, type Racer } from './race.js';
@@ -1780,6 +1780,265 @@ describe('trial race', () => {
     endRace(race);
     openJoinWindow(race, { joinSeconds: 1 });
     expect(say(race, 'a', '!rhino', 'Kane').ok).toBe(true);
+  });
+});
+
+describe('naval race', () => {
+  /** 30×12 open water (a naval grid: water only) round an island block, ten start cells two apart in the west. */
+  const sea = (): CellGrid => {
+    const g = grid(Array.from({ length: 12 }, (_, y) => Array.from({ length: 30 }, (_, x) => (x >= 12 && x < 16 && y >= 4 && y < 8 ? '#' : '.')).join('')));
+    return { ...g, float: { speed: g.speed as number[], deckSpeed: 0 } } as CellGrid;
+  };
+  const naval = (finish: [number, number] = [26, 6]): CourseFile => ({ ...loopCourse(1), type: 'naval', waypoints: [], laps: [], finish,
+    startGrid: [[2, 1], [5, 1], [2, 3], [5, 3], [2, 5], [5, 5], [2, 7], [5, 7], [2, 9], [5, 9]] });
+
+  it('finishes a ship as soon as its bow tip touches the finish area, before its centre is in', () => {
+    const race = createRace(loadCourse(naval(), MAP, sea()), 3);
+    race.enabled.clear(); // no bot V3s or shields
+    simulateRace(race, race.course, 1);
+    const ship = race.racers[0]!;
+    while (ship.finishedAt === undefined && race.frame < 3000) tickRace(race);
+    const tank = ship.tank!, { finishArea } = race.course, w = race.course.grid.width;
+    expect(ship.finishedAt).toBeDefined();
+    expect(finishArea.has(Math.floor(tank.y / 256) * w + Math.floor(tank.x / 256))).toBe(false);
+    expect(race.field.tanks).not.toContain(tank); // it leaves at once
+  });
+
+  it('races ten ships to the finish with no hulls overlapping, on any tick', () => {
+    const race = createRace(loadCourse({ ...naval([26, 2]), waypoints: [[22, 9]] }, MAP, sea()), 7);
+    race.enabled.clear();
+    simulateRace(race, race.course);
+    const hull = race.field.hull!;
+    while (race.phase !== 'results' && race.frame < 6000) {
+      tickRace(race);
+      for (const a of race.field.tanks) for (const b of race.field.tanks) {
+        if (a.id < b.id && !a.ghost && !b.ghost && hullsOverlap(hull, poseOf(a), poseOf(b))) expect.fail(`ships ${a.id} and ${b.id} overlap on frame ${race.frame}`);
+      }
+    }
+    expect(race.racers.filter((r) => r.finishedAt !== undefined).length).toBeGreaterThanOrEqual(9); // the last still racing places last
+  });
+
+  /** 60×14 open water, ten ships in the west, a waypoint at (30, 6), then a straight east to the finish at (56, 6). */
+  const straight = (): CourseFile => ({ ...naval([56, 6]), waypoints: [[30, 6]],
+    startGrid: [[2, 2], [5, 2], [2, 4], [5, 4], [2, 6], [5, 6], [2, 8], [5, 8], [2, 10], [5, 10]] });
+  const openSea = (): CellGrid => {
+    const g = grid(Array.from({ length: 14 }, () => '.'.repeat(60)));
+    return { ...g, float: { speed: g.speed as number[], deckSpeed: 0 } } as CellGrid;
+  };
+
+  it('spreads ten ships across a straight instead of one string', () => {
+    for (const seed of [7, 11, 23]) {
+      const race = createRace(loadCourse(straight(), MAP, openSea()), seed);
+      race.enabled.clear();
+      simulateRace(race, race.course);
+      const crossed = new Map<number, number>(); // ship → its y (cells) half way down the straight
+      while (race.phase !== 'results' && race.frame < 6000) {
+        tickRace(race);
+        for (const t of race.field.tanks) if (!crossed.has(t.id) && t.x / 256 >= 43) crossed.set(t.id, t.y / 256);
+      }
+      const ys = [...crossed.values()];
+      expect(ys.length).toBe(10);
+      // One string puts most ships on one line; spread ships hold at most 4 of the 10 on any line.
+      const lines = new Map<number, number>();
+      for (const y of ys) lines.set(Math.floor(y), (lines.get(Math.floor(y)) ?? 0) + 1);
+      expect(Math.max(...lines.values()), `seed ${seed}: ${ys.map((y) => y.toFixed(1))}`).toBeLessThanOrEqual(4);
+    }
+  });
+
+  /**
+   * Two ships on the straight's line to the waypoint at (30, 6), the rear one at (10, 6) and the front one at (16, 6),
+   * both facing east; `setup` slows the front one. Returns the frames until the rear one is 2 cells past it, failing on
+   * any overlap or ghosting.
+   */
+  const overtake = (seed: number, setup: (race: Race, rear: Racer, front: Racer) => void) => {
+    const race = createRace(loadCourse(straight(), MAP, openSea()), seed);
+    race.enabled.clear();
+    simulateRace(race, race.course, 2);
+    while (race.phase !== 'racing') tickRace(race);
+    const [rear, front] = race.racers as [Racer, Racer];
+    for (const [r, x] of [[rear, 10], [front, 16]] as const) { moveTank(race.field, r.tank!, { x, y: 6, deck: false }); r.tank!.facing = 16384; }
+    setup(race, rear, front);
+    const hull = race.field.hull!, a = rear.tank!, b = front.tank!;
+    for (let frame = 0; frame < 20 * TICK_HZ; frame++) {
+      tickRace(race);
+      if (hullsOverlap(hull, poseOf(a), poseOf(b))) expect.fail(`seed ${seed}: hulls overlap on frame ${frame}`);
+      if (a.ghost || b.ghost) expect.fail(`seed ${seed}: a ship ghosted on frame ${frame}`);
+      if (a.x - b.x >= 2 * 256) return frame;
+    }
+    return expect.fail(`seed ${seed}: the rear ship never passed`);
+  };
+
+  it('passes a stopped ship on open water within a bounded time, never overlapping it', () => {
+    for (const seed of [3, 7, 11, 23, 42]) {
+      expect(overtake(seed, (race, _, front) => { front.tank!.stunnedUntil = race.field.frame + 60 * TICK_HZ; })).toBeLessThan(8 * TICK_HZ);
+    }
+  });
+
+  it('passes a slower ship on open water when boosted, never overlapping it', () => {
+    for (const seed of [3, 7, 11, 23, 42]) {
+      expect(overtake(seed, (race, rear) => { rear.boostUntil = race.frame + 60 * TICK_HZ; })).toBeLessThan(15 * TICK_HZ);
+    }
+  });
+
+  /**
+   * A race of ships on `file` over `g`, taking redemptions, each ship put on its cell at its facing (0-7) and held
+   * there (stunned for good), the first-listed ship racing ahead.
+   */
+  const placed = (g: CellGrid, file: CourseFile, ships: [x: number, y: number, face: number][]) => {
+    // A trial race fills with bots, one to a start cell, so every start cell is used over again.
+    const race = createRace(loadCourse({ ...file, startGrid: Array.from({ length: 10 }, (_, i) => file.startGrid[i % file.startGrid.length]!) }, MAP, g), 5);
+    race.enabled.clear();
+    simulateRace(race, race.course, ships.length);
+    untilPhase(race, 'racing');
+    race.trial = false;
+    race.racers.length = ships.length; // only these race
+    race.field.tanks.length = ships.length;
+    ships.forEach(([x, y, face], i) => {
+      const tank = race.racers[i]!.tank!;
+      moveTank(race.field, tank, { x, y, deck: false });
+      Object.assign(tank, { facing: face * 8192, stunnedUntil: Infinity });
+    });
+    tickRace(race); // progress from where they stand
+    return race;
+  };
+  /** Fails unless every ship's hull is clear of land and the others, and each can still sail on to the finish. */
+  const expectClear = (race: Race) => {
+    const hull = race.field.hull!, { grid, finish } = race.course;
+    for (const r of race.racers) {
+      const tank = r.tank!;
+      expect(hullFits(grid, hull, poseOf(tank)), `${r.name}'s hull on land`).toBe(true);
+      expect(findRoute(grid, tank.cell, finish, undefined, { hull, facing: tank.facing }), `${r.name} stranded`).toBeDefined();
+      for (const o of race.racers) if (o !== r) expect(hullsOverlap(hull, poseOf(tank), poseOf(o.tank!)), `${r.name} on ${o.name}`).toBe(false);
+    }
+  };
+  const swap = (race: Race) => {
+    paid(race, { viewerId: 'v', name: 'Vera', event: 'chronosphere', via: 'redemption', reference: 'v' });
+    ticks(race, 4 * TICK_HZ);
+  };
+
+  it('refunds a Chronosphere swap when one ship\'s hull would fit nowhere that keeps its way to the finish', () => {
+    // A one-cell channel west to east to the finish, and a separate one north to south: a ship facing north fits only that one.
+    const rows = Array.from({ length: 12 }, (_, y) => Array.from({ length: 30 }, (_, x) => (y === 5 && x >= 1 && x <= 28) || (x === 24 && y >= 7 && y <= 11) ? '.' : '#').join(''));
+    const g = grid(rows);
+    const race = placed({ ...g, float: { speed: g.speed as number[], deckSpeed: 0 } } as CellGrid,
+      { ...naval([27, 5]), startGrid: [[3, 5], [24, 9]] }, [[24, 9, 0], [6, 5, 2]]);
+    swap(race);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'refunded' }]);
+    expect(race.racers.map((r) => tankCell(r.tank!))).toEqual([{ x: 24, y: 9, deck: false }, { x: 6, y: 5, deck: false }]);
+  });
+
+  /** 40×14: land along the north (rows 0-2), open water south of it, a course east along row 8. */
+  const coast = (): CellGrid => {
+    const n = 40 * 14, isLand = (i: number) => Math.floor(i / 40) < 3;
+    const speed = Array.from({ length: n }, (_, i) => (isLand(i) ? 0 : 1));
+    return { width: 40, height: 14, speed, level: new Array(n).fill(0), ramp: new Array(n).fill(0), blocked: new Array(n).fill(false), deck: new Array(n).fill(-1),
+      land: Array.from({ length: n }, (_, i) => (isLand(i) ? 'Clear' : 'Water')), float: { speed, deckSpeed: 0 } } as CellGrid;
+  };
+  const coastal = (): CourseFile => ({ ...naval([37, 8]), startGrid: [[2, 8], [2, 11]] });
+
+  it('stands the Magnetron on the land cell nearest its spot and pulls its ship to a placement its hull fits', () => {
+    const race = placed(coast(), coastal(), [[25, 8, 2], [10, 11, 2]]);
+    const ship = race.racers[0]!, from = ship.progress;
+    paid(race, { viewerId: 'v', name: 'Vera', event: 'magnetron', via: 'redemption', reference: 'v' });
+    tickRace(race);
+    const stand = race.queue[0]!.stand!, g = race.course.grid as CellGrid & { land: string[] };
+    // Its usual spot is on the water at about x 17 on row 8: the nearest land is that column's last row of shore.
+    expect(stand).toEqual({ x: expect.closeTo(17.5, 0), y: 2.5 });
+    expect(g.land[Math.floor(stand.y) * 40 + Math.floor(stand.x)]).toBe('Clear');
+    ticks(race, 3 * TICK_HZ);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'fulfilled' }]);
+    expect(from - ship.progress).toBeGreaterThan(3);
+    expectClear(race);
+  });
+
+  it('swaps two ships by Chronosphere onto placements their whole hulls fit, clear of the shore and each other', () => {
+    // One ship heads north, so beside the other, which hugs the shore, its bow would be on land.
+    const race = placed(coast(), coastal(), [[25, 8, 0], [10, 3, 2]]);
+    swap(race);
+    expect(race.settlements).toEqual([{ reference: 'v', outcome: 'fulfilled' }]);
+    const [a, b] = race.racers as [Racer, Racer];
+    expect(Math.hypot(a.tank!.x / 256 - 10.5, a.tank!.y / 256 - 3.5)).toBeLessThan(3); // near where the other stood
+    expect(tankCell(b.tank!)).toEqual({ x: 25, y: 8, deck: false });
+    expectClear(race);
+  });
+
+  it('knocks ships back from Kirov bombs onto water their hulls fit, never onto another ship', () => {
+    const race = placed(coast(), coastal(), [[12, 8, 2], [10, 6, 2], [10, 10, 2], [8, 8, 2]]);
+    for (const r of race.racers) r.tank!.stunnedUntil = 0;
+    paid(race, { viewerId: 'k', name: 'Kay', event: 'kirov', via: 'redemption', reference: 'k' });
+    const hull = race.field.hull!;
+    for (let i = 0; i < 30 * TICK_HZ && !race.landed; i++) {
+      tickRace(race);
+      for (const r of race.racers.filter((r) => r.finishedAt === undefined)) {
+        const tank = r.tank!;
+        expect(hullFits(race.course.grid, hull, poseOf(tank)), `${r.name} on land, frame ${race.frame}`).toBe(true);
+        for (const o of race.racers) if (o !== r && o.finishedAt === undefined && !tank.ghost && !o.tank!.ghost) expect(hullsOverlap(hull, poseOf(tank), poseOf(o.tank!)), `${r.name} on ${o.name}, frame ${race.frame}`).toBe(false);
+      }
+    }
+    expect(race.racers.some((r) => r.knock), 'a bomb knocked a ship back').toBe(true);
+  });
+
+  /** Ships on the straight beside a naval shipyard north of row 6: foundation (10-13, 0-3), range centre (12, 2), squids out at (14, 2). */
+  const shipyard = (ships: [x: number, y: number, face: number][]) => placed(openSea(), { ...straight(), factories: [[10, 0]] }, ships);
+  /** The race frame a squid grabs on, within `seconds`, or 0. */
+  const grab = (race: Race, seconds = 10) => {
+    for (let i = 0; i < seconds * TICK_HZ; i++) { tickRace(race); if (race.sounds.splice(0).includes('droneLatch')) return race.frame; }
+    return 0;
+  };
+
+  it('sends a giant squid that holds its ship still for what a drone latch costs, then lets go with 30 s of drone immunity', () => {
+    const race = shipyard([[14, 6, 2]]), ship = race.racers[0]!, tank = ship.tank!;
+    tank.stunnedUntil = 0;
+    const grabbed = grab(race);
+    expect(grabbed).toBeGreaterThan(0);
+    // A drone latch leaves a tank at a fifth of its speed for 5 s: 4 s of driving lost, so the squid holds it 4 s.
+    const hold = 5 * (1 - 0.2) * TICK_HZ, at = [tank.x, tank.y, tank.facing];
+    for (let f = grabbed + 1; f < grabbed + hold; f++) { tickRace(race); expect([tank.x, tank.y, tank.facing], `frame ${f}`).toEqual(at); }
+    expect(tank.speedFactor).toBe(1);
+    ticks(race, TICK_HZ / 2);
+    expect(tank.x).toBeGreaterThan(at[0]!);
+    expect(ship.droneImmunityUntil).toBe(grabbed + hold + 30 * TICK_HZ);
+  });
+
+  it('sends no squid at a shielded ship or one with drone immunity, and a shield raised in its grip makes it let go at once', () => {
+    const race = shipyard([[14, 6, 2], [14, 9, 2]]), [a, b] = race.racers as [Racer, Racer];
+    a.shieldUntil = Infinity;
+    b.droneImmunityUntil = Infinity;
+    expect(grab(race)).toBe(0);
+    expect(race.drones).toEqual([]);
+    a.shieldUntil = 0;
+    a.tank!.stunnedUntil = 0;
+    expect(grab(race)).toBeGreaterThan(0);
+    const x = a.tank!.x;
+    a.shieldUntil = race.frame + 6 * TICK_HZ;
+    tickRace(race);
+    expect(a.droneImmunityUntil).toBe(race.frame + 30 * TICK_HZ);
+    ticks(race, TICK_HZ / 2);
+    expect(a.tank!.x).toBeGreaterThan(x);
+  });
+
+  it('sinks the Tesla tank after it fires and the Desolator after it leaves its radiation, each with a sinking sound', () => {
+    const race = placed(openSea(), straight(), [[20, 6, 2], [10, 6, 2]]);
+    for (const r of race.racers) r.tank!.stunnedUntil = 0;
+    race.enabled.add('tesla');
+    expect(teslaOn(race, race.racers[0]!).ok).toBe(true);
+    const sinkAt = (kind: string) => { for (let i = 0; i < 5 * TICK_HZ; i++) { tickRace(race); if (race.sounds.splice(0).includes('sink')) return race.sinks.find((s) => s.kind === kind && s.at === race.frame); } };
+    expect(sinkAt('tesla')).toBeDefined();
+    paid(race, { viewerId: 'd', name: 'Dee', event: 'desolator', via: 'redemption', reference: 'd' });
+    const desolator = sinkAt('desolator');
+    expect(desolator).toMatchObject({ x: race.radiation[0]!.x, y: race.radiation[0]!.y });
+    expect(desolator!.at).toBeGreaterThan(race.radiation[0]!.from);
+  });
+});
+
+describe('land race', () => {
+  it('sinks nothing: the Tesla tank shifts out and the Desolator stays', () => {
+    const race = racing();
+    teslaOn(race, race.racers[0]!);
+    paid(race, { viewerId: 'd', name: 'Dee', event: 'desolator', via: 'redemption', reference: 'd' });
+    ticks(race, 6 * TICK_HZ);
+    expect(race.radiation.length).toBe(1);
+    expect(race.sinks).toEqual([]);
   });
 });
 

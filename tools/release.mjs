@@ -26,6 +26,8 @@ rmSync('launcher/dist', { recursive: true, force: true });
 cpSync('dist', 'launcher/dist', { recursive: true });
 writeFileSync('launcher/dist/.gitkeep', '');
 mkdirSync('release', { recursive: true });
+// Compile the original brand icon as a Windows resource; pin the build tool for reproducible releases.
+execFileSync('go', ['run', 'github.com/akavel/rsrc@v0.10.2', '-arch', 'amd64', '-ico', '../docs/brand/final/favicon.ico', '-o', 'icon_windows_amd64.syso'], { cwd: 'launcher', stdio: 'inherit' });
 execFileSync('go', ['build', '-ldflags', `-H windowsgui -s -w -X main.version=${version}`, '-o', '../release/rhino-race.exe', '.'], {
   cwd: 'launcher', stdio: 'inherit', env: { ...process.env, GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' },
 });

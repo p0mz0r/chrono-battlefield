@@ -37,7 +37,7 @@ The on-stream screen between races where the operator picks the course and the r
 _Avoid_: Lobby, menu, settings
 
 **Chaos options**:
-Race setup's on/off switches for the hype meter (and with it the nuke), for each paid event and for the course's war factories, all on by default. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears. A paid event's switch never stops a cheer bought in the Twitch extension: that one always plays.
+Race setup's on/off switches for the hype meter (and with it the nuke), for each paid event and for the course's war factories (naval shipyards on a naval course), all on by default. Each applies from the next race; with the hype meter off, neither it nor `!nuke` appears. A paid event's switch never stops a cheer bought in the Twitch extension: that one always plays.
 _Avoid_: Chaos meter, event settings
 
 **Join window**:
@@ -53,8 +53,12 @@ The vehicle a racer or bot drives on a land course: a Rhino. Rules written for t
 _Avoid_: Unit, vehicle, car
 
 **Ship**:
-The vessel a racer or bot drives on a naval course: an Allied Destroyer. Every rule for tanks holds for ships unless it names an exception.
+The vessel a racer or bot drives on a naval course: an Allied Destroyer. Every rule for tanks holds for ships unless it names an exception. A ship keeps its whole hull clear of land and other ships, turns included, so it only takes bends it can turn in, and the first ship to a gap one hull wide goes through while the others wait. On open water each ship sails its own line to a point of its own beside the next waypoint, so the field spreads out and ships pass slower or stopped ones.
 _Avoid_: Boat, destroyer (as the general term)
+
+**Wake**:
+The trail of foam ripples a sailing ship leaves behind its stern, as the game draws it: one every short stretch sailed, each spreading and fading where it lies, so the trail follows the ship's path through turns. A stopped ship leaves none.
+_Avoid_: Wash, trail ring
 
 **Bot**:
 A tank in the race that no racer owns, added to fill a thin field and labelled as a bot; it competes and places like any other tank.
@@ -109,7 +113,7 @@ A war factory's counterpart on a naval course: a Soviet naval shipyard the cours
 _Avoid_: War factory, shipyard drone base
 
 **Giant squid**:
-A terror drone's counterpart on a naval course: it swims from a naval shipyard to a random ship in range that has no drone immunity or shield, grabs it, and holds it still, shaking, for as long as a terror drone's slowing would cost; it never destroys the ship. Every other terror drone rule holds for it.
+A terror drone's counterpart on a naval course: it swims from a naval shipyard to a random ship in range that has no drone immunity or shield, grabs it, and holds it still, rocking, for as long as a terror drone's slowing would cost; it never destroys the ship. Every other terror drone rule holds for it.
 _Avoid_: Kraken, octopus, terror drone
 
 **Target protection**:
@@ -338,7 +342,7 @@ A course raced by Allied Destroyers on water only; land and beach are impassable
 _Avoid_: Naval mode, game mode, sea course
 
 **Course obstacle**:
-An island or wreck the course maker places on a naval course to shape the water ships can sail through. It belongs to that course and stays fixed throughout a race, separate from the battlefield's own scenery and naval shipyards.
+An island, wreck or moored civilian boat the course maker places on a naval course to shape the water ships can sail through. A moored boat never moves and nothing can hit or sink it. It belongs to that course and stays fixed throughout a race, separate from the battlefield's own scenery and naval shipyards.
 _Avoid_: Hazard, buoy gate
 
 **Course file**:
@@ -370,7 +374,7 @@ The unfinished tank with the most course progress.
 _Avoid_: Leader, first place, pole
 
 **Bridge**:
-A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. A Crazy Ivan plants a bomb by a randomly chosen repair hut; tanks keep crossing through its three-second ticking fuse, and those caught on the bridge return to their entry end and reroute. An Engineer walks into a hut to repair it. Another command while either actor is working is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes. On a naval course a low bridge is a wall for ships: destroying it opens the channel, and repairing it closes it again, as long as every unfinished ship can still reach the finish. Ships pass under high bridges, which are never in play there.
+A bridge on the battlefield: a high bridge, with a deck tanks drive over and ground tanks drive under, or a low bridge, a strip of road over water. During a race it can be destroyed, whole, as long as every unfinished tank can still reach the finish, and repaired. Only the bridges the course maker puts in play, labelled `B1`, `B2` and on, can be targeted; the map's own `DestroyableBridges` setting is ignored. A Crazy Ivan plants a bomb by a randomly chosen repair hut; tanks keep crossing through its three-second ticking fuse, and those caught on the bridge return to their entry end and reroute. An Engineer walks into a hut to repair it. Another command while either actor is working is ignored. In RA2 the bomb goes on the bridge's repair hut and the whole bridge explodes. On a naval course a low bridge is a wall for ships: destroying it opens the channel, and repairing it closes it again, as long as every unfinished ship can still reach the finish; any ship whose hull is over the strip is first moved to the nearest water where its whole hull fits. Ships pass under high bridges, which are never in play there.
 _Avoid_: Overpass
 
 **Install**:

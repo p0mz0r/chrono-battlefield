@@ -2,7 +2,7 @@ import { Container as PixiContainer, Graphics, Point, Text, type Application, ty
 import { volumeControls, type VolumeControl } from '../audio.js';
 import type { CellGrid } from '../battlefield/grid.js';
 import { drivable, enterable, spotLevel, type Cell } from '../movement/index.js';
-import { courseGrid, courseSlug, FACTORY_SIZE, factoryCells, factoryCentre, finishAreaOf, mapHash, type CourseFile, type LinePoint } from './course.js';
+import { courseGrid, courseSlug, factoryCells, factoryCentre, finishAreaOf, foundationOf, mapHash, obstacleCells, type CourseFile, type CourseObstacle, type LinePoint } from './course.js';
 import { exportCourse } from './courseFile.js';
 import { closestSegment, createHistory, inspectCourse, trialKey, type CourseDraft } from './editorModel.js';
 import { running, simulateRace, stopRace, TRIAL_SPEED, WAR_FACTORY, type Race } from './race.js';
@@ -12,12 +12,14 @@ import './editor.css';
 // Loaded only by the dev page. All edits stay in this draft until Save succeeds.
 // `origin` is the course's own file name (`courses/<origin>.json`), empty for a new course.
 export function mountEditor(app: Application, world: Container, grid: CellGrid, bytes: Uint8Array, original: CourseFile,
-  toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[]) => void,
+  toScreen: (x: number, y: number, z: number) => { x: number; y: number }, origin: string, race: Race, showFactories: (cells: Cell[], naval: boolean) => void,
+  showObstacles: (obstacles: CourseObstacle[]) => void,
   sound: VolumeControl, speed: (step: number) => number, director: { key: (key: 'camera' | number) => void; on: () => boolean }): void {
   const fresh = !origin;
   const file: CourseDraft = structuredClone(original);
   file.forks ??= [];
   file.factories ??= [];
+  file.obstacles ??= [];
   for (const fork of file.forks) { fork.to ??= fork.from + 1; fork.weight ??= 50; }
   if (fresh) { file.startGrid = []; delete file.finish; }
   file.mapHash = mapHash(bytes);
@@ -39,14 +41,17 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       <button class="tool" data-mode="waypoint" data-key="3" aria-keyshortcuts="3"><kbd aria-hidden="true">3</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>Waypoint</button>
       <button class="tool" data-mode="finish" data-key="4" aria-keyshortcuts="4"><kbd aria-hidden="true">4</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h12l-2 4 2 4H5"/></svg>Finish</button>
       <button class="tool" data-mode="bridge" data-key="5" aria-keyshortcuts="5"><kbd aria-hidden="true">5</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15h18M5 15c2-5 12-5 14 0M7 15v4M17 15v4"/></svg>Bridge</button>
-      <button class="tool" data-mode="factory" data-key="6" aria-keyshortcuts="6"><kbd aria-hidden="true">6</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V10l5 3V10l5 3V6h4v14zM7 20v-3h3v3"/></svg>War factory</button>
+      <button class="tool" data-mode="factory" data-key="6" aria-keyshortcuts="6"><kbd aria-hidden="true">6</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V10l5 3V10l5 3V6h4v14zM7 20v-3h3v3"/></svg><span class="factory-tool">War factory</span></button>
+      <button class="tool" data-mode="obstacle" data-key="7" aria-keyshortcuts="7"><kbd aria-hidden="true">7</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3-2 6-2 9 0s6 2 9 0M7 14c1-4 3-6 5-6s4 2 5 6"/></svg>Obstacle</button>
+      <label>Obstacle <select name="obstacle-kind" aria-label="Obstacle to place"></select></label>
     </div><p class="hint"></p><div class="cell-entry"><label>Cell X <input name="cell-x" type="number" min="0" step="1"></label><label>Y <input name="cell-y" type="number" min="0" step="1"></label><button name="place-cell">Place cell</button></div></section>
     <section><h2>Start grid <b class="start-count"></b></h2><div class="starts slots"></div></section>
     <section><h2>Waypoints <b class="waypoint-count"></b></h2><div class="waypoints list"></div></section>
     <section><h2>Forks</h2><div class="forks list"></div></section>
     <section><h2>Lap sections</h2><div class="laps"></div><div class="row"><button name="add-lap">Add lap section</button></div></section>
     <section><h2>Bridges in play <b class="bridge-count"></b></h2><div class="bridges list"></div><div class="row"><button name="suggest">Use suggested order</button></div></section>
-    <section><h2>War factories <b class="factory-count"></b></h2><div class="factories list"></div></section>
+    <section><h2><span class="factory-title">War factories</span> <b class="factory-count"></b></h2><div class="factories list"></div></section>
+    <section><h2>Obstacles <b class="obstacle-count"></b></h2><div class="obstacles list"></div></section>
     <section><h2>Validation</h2><div class="report" role="status" aria-live="polite"></div></section>
     <section><h2>Custom map</h2><div class="row"><input name="map-file" type="file" accept=".map,.yrm,.mpr" aria-label="Custom map file (.map, .yrm, .mpr)"><button name="use-map">Use custom map</button></div></section>
     </div><footer><div class="row"><button name="undo" disabled aria-keyshortcuts="Control+Z">Undo</button><button name="redo" disabled aria-keyshortcuts="Control+Y">Redo</button><button class="primary" name="save">Save course</button><button name="save-as">Save as…</button><button name="export">Download course file</button><button name="simulate">Simulate race (10 bots)</button><button name="stop" disabled aria-keyshortcuts="Escape">Stop race</button><label>Speed <input name="speed" type="range" min="${TRIAL_SPEED.min * 100}" max="${TRIAL_SPEED.max * 100}" step="${TRIAL_SPEED.step * 100}" value="100"> <output>100%</output></label></div><span class="save-reason"></span><span class="saved" role="status"></span></footer></div>`;
@@ -68,13 +73,24 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   const showType = () => { for (const radio of panel.querySelectorAll<HTMLInputElement>('[name="type"]')) radio.checked = radio.value === (file.type ?? 'land'); };
   const area = world.getChildByLabel('finish-area') as Graphics; // main.ts's chequer, under the buildings
   const labels = new PixiContainer(); world.addChild(labels);
-  let mode: 'select' | 'start' | 'finish' | 'waypoint' | 'bridge' | 'factory' | 'insert' | 'fork' = 'select', insertAt = 0, forkAt = 0;
+  let mode: 'select' | 'start' | 'finish' | 'waypoint' | 'bridge' | 'factory' | 'obstacle' | 'insert' | 'fork' = 'select', insertAt = 0, forkAt = 0;
   let startAt = file.startGrid.length % 10, startSlotChosen = false;
-  let drag: { kind: 'start' | 'finish' | 'waypoint' | 'fork' | 'bridge' | 'factory'; index: number; fork?: number } | undefined;
-  // A war factory is placed and dragged by its middle cell; the course file keeps its north cell.
-  const half = [FACTORY_SIZE[0] >> 1, FACTORY_SIZE[1] >> 1] as const;
-  const factoryAt = (p: [number, number]): [number, number] => [Math.max(0, p[0] - half[0]), Math.max(0, p[1] - half[1])];
-  const middle = (f: [number, number]): [number, number] => [f[0] + half[0], f[1] + half[1]];
+  let drag: { kind: 'start' | 'finish' | 'waypoint' | 'fork' | 'bridge' | 'factory' | 'obstacle'; index: number; fork?: number } | undefined;
+  // A war factory (a naval shipyard on a naval course) is placed and dragged by its middle cell; the course file keeps its north cell.
+  const half = () => foundationOf(file).map((n) => n >> 1) as [number, number];
+  const factoryAt = (p: [number, number]): [number, number] => [Math.max(0, p[0] - half()[0]), Math.max(0, p[1] - half()[1])];
+  const middle = (f: [number, number]): [number, number] => [f[0] + half()[0], f[1] + half()[1]];
+  // An obstacle too is placed and dragged by its middle cell; the course file keeps the cell its footprint is laid from. Kinds the theater lacks offer nothing.
+  const kinds = grid.obstacles ?? {}, kindSelect = $<HTMLSelectElement>('[name="obstacle-kind"]');
+  for (const [id, kind] of Object.entries(kinds)) kindSelect.add(new Option(kind.name, id));
+  $<HTMLButtonElement>('[data-mode="obstacle"]').disabled = kindSelect.disabled = !kindSelect.options.length;
+  /** The middle of an obstacle's footprint at its facing, from the cell it is placed at. */
+  const kindHalf = ({ kind, facing = 0 }: Pick<CourseObstacle, 'kind' | 'facing'>): [number, number] => {
+    const cells = kinds[kind]?.footprints[facing]?.cells ?? [[0, 0]], mid = (axis: 0 | 1) => Math.floor((Math.min(...cells.map((c) => c[axis])) + Math.max(...cells.map((c) => c[axis]))) / 2);
+    return [mid(0), mid(1)];
+  };
+  const obstacleAt = (o: Pick<CourseObstacle, 'kind' | 'facing'>, p: [number, number]): [number, number] => [Math.max(0, p[0] - kindHalf(o)[0]), Math.max(0, p[1] - kindHalf(o)[1])];
+  const obstacleMiddle = (o: CourseObstacle): [number, number] => [o.at[0] + kindHalf(o)[0], o.at[1] + kindHalf(o)[1]];
   let pan: { x: number; y: number; wx: number; wy: number } | undefined;
   const history = createHistory(file);
   let clean = JSON.stringify(file), writing = false, lastLine: LinePoint[] | undefined;
@@ -119,7 +135,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
   };
   // A constant screen size at any zoom; each kind its own shape, all outlined dark so they read on sand and snow alike.
   const OUTLINE = 0x080b10;
-  const marker = (p: [number, number], kind: 'start' | 'waypoint' | 'finish' | 'bridge' | 'fork' | 'factory', label: string) => {
+  const marker = (p: [number, number], kind: 'start' | 'waypoint' | 'finish' | 'bridge' | 'fork' | 'factory' | 'obstacle', label: string) => {
     const s = xy(p), k = 1 / world.scale.x, r = 11 * k, stroke = { color: OUTLINE, width: 2.5 * k };
     if (badPoints.some(([x, y]) => x === p[0] && y === p[1])) art.circle(s.x, s.y, 20 * k).stroke({ color: 0xff5555, width: 4 * k });
     if (kind === 'start') art.poly([s.x, s.y - r * 1.2, s.x + r * 1.2, s.y, s.x, s.y + r * 1.2, s.x - r * 1.2, s.y]).fill(0x35d6ff).stroke(stroke);
@@ -127,6 +143,7 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     else if (kind === 'fork') art.circle(s.x, s.y, r).fill(0x9de675).stroke(stroke);
     else if (kind === 'bridge') art.roundRect(s.x - 17 * k, s.y - 10 * k, 34 * k, 20 * k, 4 * k).fill(0xff9a2e).stroke(stroke);
     else if (kind === 'factory') art.roundRect(s.x - 17 * k, s.y - 10 * k, 34 * k, 20 * k, 4 * k).fill(0xff4b4b).stroke(stroke);
+    else if (kind === 'obstacle') art.roundRect(s.x - 17 * k, s.y - 10 * k, 34 * k, 20 * k, 4 * k).fill(0xc9a0ff).stroke(stroke);
     else {
       art.circle(s.x, s.y, r * 1.35).fill(0xffffff).stroke(stroke);
       const q = r * 0.45; // a 4×4 chequer inside the disc
@@ -147,7 +164,8 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     if (message.startsWith('Fork ')) return file.forks?.[n]?.via[0] ?? file.waypoints[file.forks?.[n]?.from ?? -1];
     if (message.startsWith('Lap section ')) return file.waypoints[file.laps[n]?.from ?? -1];
     if (/^B\d+/.test(message)) return file.bridges[n];
-    if (message.startsWith('War factory ')) { const f = file.factories![Number(message.match(/^War factory (\d+)/)?.[1]) - 1]; return f && middle(f); }
+    if (message.startsWith('Obstacle ')) { const o = file.obstacles![Number(message.match(/^Obstacle (\d+)/)?.[1]) - 1]; return o && obstacleMiddle(o); }
+    if (/^(War factory|Naval shipyard) /.test(message)) { const f = file.factories![Number(message.match(/^\D+(\d+)/)?.[1]) - 1]; return f && middle(f); }
     const coords = message.match(/(-?\d+),(-?\d+) can't be reached/);
     return coords ? [Number(coords[1]), Number(coords[2])] : undefined;
   };
@@ -183,13 +201,15 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       lastLine.forEach((p, i) => { const s = linePoint(p); i ? art.lineTo(s.x, s.y) : art.moveTo(s.x, s.y); });
       art.stroke({ color, width: width / world.scale.x, alpha });
     }
-    if (tintedFor !== JSON.stringify([file.type, file.factories])) {
-      tintedFor = JSON.stringify([file.type, file.factories]);
+    const tintKey = JSON.stringify([file.type, file.factories, file.obstacles]);
+    if (tintedFor !== tintKey) {
+      tintedFor = tintKey;
       tint.clear();
-      const g = racedGrid(), factory = new Set(file.factories!.flatMap(([x, y]) => factoryCells(grid, { x, y })));
+      const g = racedGrid(), placed = new Set(file.factories!.flatMap(([x, y]) => factoryCells(grid, { x, y }, foundationOf(file))));
+      for (const o of file.obstacles!) { try { for (const i of obstacleCells(grid, o).blocked) placed.add(i); } catch { /* listed under Validation */ } }
       if (file.type === 'naval') for (let i = 0; i < grid.width * grid.height; i++) {
         const x = i % grid.width, y = (i - x) / grid.width, p = toScreen(x, y, grid.level[i] ?? 0);
-        if (!drivable(g, x, y) || factory.has(i)) tint.poly([p.x, p.y, p.x + 30, p.y + 15, p.x, p.y + 30, p.x - 30, p.y + 15]).fill({ color: 0xff2020, alpha: 0.25 });
+        if (!drivable(g, x, y) || placed.has(i)) tint.poly([p.x, p.y, p.x + 30, p.y + 15, p.x, p.y + 30, p.x - 30, p.y + 15]).fill({ color: 0xff2020, alpha: 0.25 });
       }
     }
     area.clear();
@@ -209,21 +229,29 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     file.waypoints.forEach((p, i) => marker(p, 'waypoint', String(i + 1)));
     file.forks!.forEach((fork, i) => fork.via.forEach((p, j) => marker(p, 'fork', `${i + 1}.${j + 1}`)));
     file.bridges.forEach((p, i) => marker(p, 'bridge', `B${i + 1}`));
-    // Each war factory's foundation and range, and the building itself under them (main.ts draws it).
-    showFactories(file.factories!.map(([x, y]) => ({ x, y })));
+    // Each war factory's (naval shipyard's) foundation and range, and the building itself under them (main.ts draws it).
+    const size = foundationOf(file), naval = file.type === 'naval';
+    showFactories(file.factories!.map(([x, y]) => ({ x, y })), naval);
+    $('.factory-tool').textContent = naval ? 'Naval shipyard' : 'War factory';
+    $('.factory-title').textContent = naval ? 'Naval shipyards' : 'War factories';
     file.factories!.forEach((f, i) => {
-      const z = grid.level[f[1] * grid.width + f[0]] ?? 0, c = factoryCentre({ x: f[0], y: f[1] }), s = toScreen(c.x, c.y, z);
+      const z = grid.level[f[1] * grid.width + f[0]] ?? 0, c = factoryCentre({ x: f[0], y: f[1] }, size), s = toScreen(c.x, c.y, z);
       const corner = (dx: number, dy: number) => toScreen(f[0] + dx, f[1] + dy, z);
-      const [a, b, d, e] = [corner(0, 0), corner(FACTORY_SIZE[0], 0), corner(FACTORY_SIZE[0], FACTORY_SIZE[1]), corner(0, FACTORY_SIZE[1])];
+      const [a, b, d, e] = [corner(0, 0), corner(size[0], 0), corner(size[0], size[1]), corner(0, size[1])];
       art.poly([a.x, a.y, b.x, b.y, d.x, d.y, e.x, e.y]).stroke({ color: 0xff4b4b, width: 2 / world.scale.x, alpha: 0.9 });
       art.ellipse(s.x, s.y, WAR_FACTORY.range * 30 * Math.SQRT2, WAR_FACTORY.range * 15 * Math.SQRT2).fill({ color: 0xff4b4b, alpha: 0.08 }).stroke({ color: 0xff4b4b, width: 2 / world.scale.x, alpha: 0.8 });
       marker(middle(f), 'factory', `F${i + 1}`);
     });
+    // Each obstacle's art (main.ts draws it) under its marker.
+    showObstacles(file.obstacles!);
+    file.obstacles!.forEach((o, i) => marker(obstacleMiddle(o), 'obstacle', `O${i + 1}`));
     if (file.finish) marker(file.finish, 'finish', '');
     $('.start-count').textContent = `${file.startGrid.length} / 10`;
     $('.start-count').classList.toggle('incomplete', file.startGrid.length < 10);
     $('.waypoint-count').textContent = String(file.waypoints.length);
     $('.bridge-count').textContent = String(file.bridges.length);
+    // A naval course plays only low bridges (#290): with none on the map, there's no Bridge command to set up.
+    $<HTMLButtonElement>('[data-mode="bridge"]').disabled = !grid.bridges.some((b) => file.type !== 'naval' || b.kind === 'low');
     // Ten slots: clicking one picks the cell the next map click places; × takes a placed cell out.
     $('.starts').replaceChildren(...Array.from({ length: 10 }, (_, i) => {
       const p = file.startGrid[i];
@@ -303,6 +331,17 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
     $('.factory-count').textContent = String(file.factories!.length);
     $('.factories').replaceChildren(...file.factories!.map((f, i) => row(`F${i + 1}`, false, middle(f),
       button('Remove', () => { file.factories!.splice(i, 1); refresh(); }))));
+    $('.obstacle-count').textContent = String(file.obstacles!.length);
+    $('.obstacles').replaceChildren(...file.obstacles!.map((o, i) => {
+      // A boat turns about its middle cell, an eighth of a turn clockwise a click.
+      const turn = (kinds[o.kind]?.footprints.length ?? 0) > 1 ? [button('Turn', () => {
+        const at = obstacleMiddle(o);
+        o.facing = ((o.facing ?? 0) + 1) % 8; o.at = obstacleAt(o, at); refresh();
+      })] : [];
+      const div = row(`O${i + 1}`, false, `${kinds[o.kind]?.name ?? o.kind} · ${obstacleMiddle(o).join(', ')}`, ...turn, button('Remove', () => { file.obstacles!.splice(i, 1); refresh(); }));
+      if (result.errors.some((error) => error.startsWith(`Obstacle ${i + 1} `) || error.startsWith(`Obstacle ${i + 1}:`))) div.classList.add('invalid');
+      return div;
+    }));
     $('.hint').textContent = `${{
       select: 'Select to inspect or drag markers. Choose a tool to place cells.',
       start: `Click a cell to place start ${startAt + 1}.`,
@@ -311,8 +350,10 @@ export function mountEditor(app: Application, world: Container, grid: CellGrid, 
       fork: 'Click near the cyan line to add a fork cell between its nearest points. Drag green fork cells to move them.',
       finish: file.finish ? 'Click a cell to move the finish.' : 'Click a cell to place the finish.',
       bridge: 'Click a bridge to add it to the bridges in play.',
-      factory: `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
-    }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–6 pick tools · Esc selects'
+      factory: naval ? `Click open water to put a naval shipyard's middle there; its giant squids reach ${WAR_FACTORY.range} cells.`
+        : `Click a cell to put a war factory's middle there; its terror drones reach ${WAR_FACTORY.range} cells.`,
+      obstacle: `Click open water to put the chosen obstacle's middle there; Turn under Obstacles turns a boat. Ships can't enter its tinted cells.`,
+    }[mode]} ${!trialKey(race, 'c') ? 'Drag a marker to move it · wheel zooms · middle drag pans · 1–7 pick tools · Esc selects'
       : `${director.on() ? 'C leaves Director · 1–0 follow a place' : 'C Director · 1–0 follow a place · wheel zooms · middle drag pans'} · Esc stops the trial race`} · M mute · − + volume.`;
   };
   // The selected tool and what a click on the battlefield does with it.
@@ -429,6 +470,7 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
     }
     if (mode === 'finish') file.finish = p;
     if (mode === 'factory') file.factories!.push(factoryAt(p));
+    if (mode === 'obstacle') file.obstacles!.push({ kind: kindSelect.value, at: obstacleAt({ kind: kindSelect.value }, p) });
     if (mode === 'waypoint') file.waypoints.push(p);
     if (mode === 'fork') file.forks![forkAt]!.via.splice(closestSegment(forkPath(), local), 0, p);
     if (mode === 'insert') {
@@ -474,6 +516,7 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
       ...file.forks!.flatMap((fork, i) => fork.via.map((p, j) => ({ kind: 'fork' as const, index: j, fork: i, p }))),
       ...file.bridges.map((p, i) => ({ kind: 'bridge' as const, index: i, p })),
       ...file.factories!.map((f, i) => ({ kind: 'factory' as const, index: i, p: middle(f) })),
+      ...file.obstacles!.map((o, i) => ({ kind: 'obstacle' as const, index: i, p: obstacleMiddle(o) })),
       ...(file.finish ? [{ kind: 'finish' as const, index: 0, p: file.finish }] : [])];
     drag = hits.find(({ p }) => { const s = xy(p); return Math.hypot(s.x - local.x, s.y - local.y) < 12 / world.scale.x; });
     if (drag?.kind === 'fork') { forkAt = drag.fork!; mode = 'fork'; modes(); }
@@ -489,6 +532,7 @@ Save your file as (keep ${name} to replace it):`, suggested)?.trim();
     else if (drag.kind === 'fork') file.forks![drag.fork!]!.via[drag.index] = p;
     else if (drag.kind === 'bridge') file.bridges[drag.index] = p;
     else if (drag.kind === 'factory') file.factories![drag.index] = factoryAt(p);
+    else if (drag.kind === 'obstacle') { const o = file.obstacles![drag.index]!; o.at = obstacleAt(o, p); }
     else file.finish = p;
     refresh();
   });

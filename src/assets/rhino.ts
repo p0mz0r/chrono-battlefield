@@ -1,6 +1,6 @@
 import { remapped } from '../battlefield/objects.js';
 import { HvaFile, IniFile, Palette, REMAP_INDEX_START, ShpFile, VxlFile, type Vfs } from '../ra2/index.js';
-import { renderTurretToSprites, renderVoxelShadowToSprite, renderVoxelToSprite, renderVoxelToSprites, TILTS, type TurretRender } from '../ra2/render/voxelRender.js';
+import { deriveModelScale, renderTurretToSprites, renderVoxelShadowToSprite, renderVoxelToSprite, renderVoxelToSprites, TILTS, type TurretRender } from '../ra2/render/voxelRender.js';
 import { convertShpToAtlas, type ConvertedSprite } from '../ra2/render/sprite.js';
 import { parseSequenceSection, type SequenceTable } from '../ra2/render/sequence.js';
 import { theaterArtExt } from '../ra2/theater.js';
@@ -85,6 +85,18 @@ export function prerenderShips(vfs: Files, theater: string, footprintPx = SHIP_F
   return { bodies, shadow };
 }
 
+/**
+ * A moored boat (`cruise`, `tug`, `cdest`): 32 facings in the neutral house's grey, at the racing Destroyer's scale so the
+ * boats keep their true sizes beside it, and its hull in cells measured from its voxel bounds as `SHIP_HULL` is from `dest`'s.
+ */
+export function prerenderBoat(vfs: Files, theater: string, unit: string): { sprite: ConvertedSprite; length: number; width: number } {
+  const { vxl, hva } = reader(vfs, theater), dest = vxl('dest'), boat = vxl(unit);
+  const span = (v: VxlFile, axis: 0 | 1) => Math.max(...v.sections.map((s) => s.maxBounds[axis] - s.minBounds[axis]));
+  const cellsPerUnit = SHIP_FOOTPRINT_PX / 60 / span(dest, 0);
+  const sprite = renderVoxelToSprite(unit, boat, hva(unit), Palette.fromRgb(houseRgbs(vfs, theater, ['Grey'])[0]!), { modelScale: deriveModelScale(dest.sections, SHIP_FOOTPRINT_PX) });
+  return { sprite, length: span(boat, 0) * cellsPerUnit, width: span(boat, 1) * cellsPerUnit };
+}
+
 /** A house colour's brightest shade, the ramp's first index, as 0xRRGGBB. */
 const brightest = (rgb: Uint8Array) => rgb[REMAP_INDEX_START * 3]! << 16 | rgb[REMAP_INDEX_START * 3 + 1]! << 8 | rgb[REMAP_INDEX_START * 3 + 2]!;
 
@@ -138,6 +150,20 @@ export function desolatorFrame(sinceLand: number, facing: number): number {
 export function prerenderAnim(vfs: Files, name: string, theater?: string): ConvertedSprite {
   const { open, pal } = reader(vfs, theater ?? '');
   return convertShpToAtlas(name, ShpFile.parse(open(`${name}.shp`)), theater ? pal() : Palette.parse(open('anim.pal')));
+}
+
+/** `WAKE1` is `Translucent=yes`: drawn at 75 %, as the game blends it (docs/research/ship-wake-in-game.md). */
+export const WAKE_ALPHA = 0.75;
+
+/**
+ * The ships' wake, `rulesmd [General] Wake=WAKE1`: `wake1.shp`'s 15-frame ripple, 18×10 growing to 44×25 px, in `anim.pal`.
+ * The temperate theater MIX has its own `wake1.shp` (a 43×21 px ring) that shadows it in our mounts, but `WAKE1` isn't
+ * `Theater=yes` and the game draws the common one in `ra2.mix > conquer.mix`, the lowest-precedence copy.
+ */
+export function prerenderWake(vfs: Files & Pick<Vfs, 'openFiles'>): ConvertedSprite {
+  const [common] = vfs.openFiles('wake1.shp');
+  if (!common) throw new Error('Missing install file: wake1.shp');
+  return convertShpToAtlas('wake1', ShpFile.parse(common), Palette.parse(reader(vfs, '').open('anim.pal')));
 }
 
 /** Infantry art and animation runs are read from the same install. */

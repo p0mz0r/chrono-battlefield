@@ -30,3 +30,6 @@ extension-backend/.wrangler/
 
 # The built Twitch extension front end
 extension/dist/
+
+# Generated Windows launcher icon
+launcher/icon_windows_amd64.syso

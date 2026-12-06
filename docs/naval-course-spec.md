@@ -41,7 +41,7 @@ Requirements:
 - All art and sound are read from the operator's stock install, as for the Rhino. Nothing is shipped.
 - The ship is `dest.vxl`/`.hva`, a single turretless, house-coloured voxel, drawn through the hull-only voxel path (32 facings and a shadow).
 - The ship has its own footprint, not the Rhino's, and is drawn at **reduced scale**: bigger than a Rhino but smaller than true scale (about 2.25 times a Rhino's length). The owner gave about 1.5 times as an example.
-- The wake is our own white ring, drawn in code. The stock `WAKE1` is not used.
+- The wake is the stock `WAKE1`, as the game draws it ([#298](https://github.com/p0mz0r/chrono-battlefield/issues/298), `docs/research/ship-wake-in-game.md`): a ripple dropped at the stern every 0.75 cells sailed, playing out where it lies, so the trail bends through turns. It is `conquer.mix`'s 15-frame `wake1.shp` (not the temperate theater MIX's) in `anim.pal`, at 75 %. *(The first white ring round the hull read as a selection ring and was removed.)*
 - The giant squid uses `sqd.shp` (swim, punch) and the eight `sqdg` grab animations in the unit palette. The held ship rocks in code; there are no stock shake frames.
 - The naval shipyard draws as a building (4×4 foundation). A squid appears at foundation offset (4,2), facing +x.
 - Water hits replace craters: splash = `SplashList[min(dmg/35, 2)]` (`h2o_exp1`-`3`).
@@ -57,8 +57,8 @@ Requirements:
 
 - The course maker places **course obstacles** in the editor, and they are saved in the course file. They belong to that course only: the imported battlefield is unchanged, and different courses on one battlefield can lay them out differently.
 - Obstacles stay fixed for the whole race. No audience interaction changes them.
-- Kinds: a few small island presets assembled from the current theater's shoreline and land tiles, and the USS Arizona wreck on temperate battlefields only. No invented rocks, no ice floes, no dead tanker.
-- Blocked cells match the real terrain: land and beach block, water stays open. The Arizona's 3×6 template blocks only its local cells `(0,3)`, `(1,3)` and `(2,3)`.
+- Kinds: a few small island presets assembled from the current theater's shoreline and land tiles, the USS Arizona wreck on temperate battlefields only, and moored civilian boats (the stock Cruise Ship, Tug Boat and Coast Guard Boat in the neutral grey, turned to any of 8 facings) on any battlefield with water. No invented rocks, no ice floes, no dead tanker. *(Boats were added by the owner on [#289](https://github.com/p0mz0r/chrono-battlefield/issues/289): the install has no water rocks.)*
+- Blocked cells match the real terrain: land and beach block, water stays open. The Arizona's 3×6 template blocks only its local cells `(0,3)`, `(1,3)` and `(2,3)`. A moored boat blocks the cells under its hull, a capsule measured from its model at the racing Destroyer's scale; it never moves and can't be hit.
 - The battlefield's own scenery keeps its own terrain rules. Naval shipyards are hazards, not obstacles.
 
 Left to planning: designing and visually checking the island presets per theater.

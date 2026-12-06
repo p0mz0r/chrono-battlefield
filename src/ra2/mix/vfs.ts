@@ -58,6 +58,12 @@ export class Vfs {
     return undefined;
   }
 
+  /** Every mounted copy of a file, lowest precedence first: for a file a theater MIX shadows but the game reads from the common ones. */
+  openFiles(name: string): Uint8Array[] {
+    const id = idFromName(name);
+    return this.mounts.flatMap((mount) => mount.readById(id) ?? []);
+  }
+
   /** True if any mount contains the named file. */
   exists(name: string): boolean {
     const id = idFromName(name);

@@ -4,6 +4,9 @@ import type { CellGrid } from '../battlefield/grid.js';
 import type { PlacedObject } from '../battlefield/objects.js';
 import type { CourseFile } from './course.js';
 import { currentLap, type Shot } from './camera.js';
+import { bow, SHIP_HULL, type Pose } from '../movement/hull.js';
+import { LEPTONS_PER_CELL } from '../movement/index.js';
+import { TOP_SPEED } from '../movement/route.js';
 import { armed, BIG_EVENTS, commandList, eventChips, HYPE, hypeLive, commandBoard, playingEvent, secondsLeft, standings, type Race } from './race.js';
 
 export type CameraMode = 'overview' | 'director';
@@ -32,6 +35,34 @@ export function readable(colour: number): number {
 
 /** House colour `colour` (an index into the course art's `colours`) as CSS, made `readable`. */
 export const houseCss = (colours: number[], colour: number) => `#${readable(colours[colour]!).toString(16).padStart(6, '0')}`;
+
+/** A ripple of a ship's wake (`WAKE1`), dropped at its stern (cells) at race frame `at`, playing out where it lies. */
+export interface Ripple { x: number; y: number; at: number }
+
+/** Race frames each of `WAKE1`'s 15 frames shows: `artmd [WAKE1] Rate=120`, 900 / Rate (docs/research/ship-wake-in-game.md). */
+export const WAKE_FRAME = 900 / 120;
+/** How long a ripple stays on the water, in race frames. */
+export const RIPPLE_LIFE = 15 * WAKE_FRAME;
+/**
+ * Cells sailed between ripples: 0.745 in game at the Destroyer's top speed. ponytail: one speed can't tell a distance from
+ * a time (8 frames) apart; a boosted ship's ripples would bunch less than the game's if it drops them by time.
+ */
+const WAKE_SPACING = 0.75;
+
+/**
+ * A ship's wake for one tick sailed from `from` to `to` (cells): a ripple at the stern whenever it has sailed `WAKE_SPACING`
+ * on from the last, so the wake follows the path it sailed and bends through turns, as in game. None while it is stopped,
+ * nor across a jump no ship sails in a tick (a swap or pull); ripples older than `RIPPLE_LIFE` drop off.
+ */
+export function dropRipple(wake: Ripple[], from: { x: number; y: number }, to: Pose, frame: number): void {
+  while (wake.length && frame - wake[0]!.at >= RIPPLE_LIFE) wake.shift();
+  const speed = Math.hypot(to.x - from.x, to.y - from.y) / (TOP_SPEED / LEPTONS_PER_CELL); // of top speed
+  // ponytail: a swap or pull is told by distance alone (over 3 ticks' sailing); read the race's knock and pull state if a
+  // move that slow ever leaves stray ripples.
+  if (speed <= 0 || speed > 3) return;
+  const stern = bow(SHIP_HULL, { ...to, facing: to.facing + 32768 }), last = wake.at(-1);
+  if (!last || Math.hypot(stern.x - last.x, stern.y - last.y) >= WAKE_SPACING - 1e-9) wake.push({ ...stern, at: frame });
+}
 
 /** Where a knocked-back tank is drawn `t` (0–1) through its throw along `path`, in cells: fast at first, then slowing (cubic ease-out). */
 export function thrownAt(path: { x: number; y: number }[], t: number): { x: number; y: number } {
