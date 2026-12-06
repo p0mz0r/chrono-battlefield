@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CellGrid } from '../movement/index.js';
+import { TICK_HZ, type CellGrid } from '../movement/index.js';
 import { loadCourse, mapHash } from '../race/course.js';
-import { createRace, eventChips, openJoinWindow, REWARDS, type Race } from '../race/race.js';
+import { createRace, eventChips, GLOBAL_COOLDOWN, openJoinWindow, REWARDS, type Race } from '../race/race.js';
 import { connectStreamerBot } from './streamerBot.js';
 
 const MAP = new TextEncoder().encode('[Map]\nTheater=TEMPERATE\n');
@@ -22,8 +22,10 @@ class FakeSocket {
   open() { this.readyState = 1; this.onopen?.(); }
   drop() { this.readyState = 3; this.onclose?.(); }
   event(source: string, type: string, data: unknown) { this.onmessage?.({ data: JSON.stringify({ timeStamp: '', event: { source, type }, data }) }); }
-  /** The `DoAction` requests sent so far, as their `args`. */
-  actions() { return this.sent.filter((m) => m.request === 'DoAction').map((m) => m.args); }
+  /** The settling `DoAction` requests sent so far, as their `args`. */
+  actions() { return this.sent.filter((m) => m.request === 'DoAction' && (m.args as { redemptionId?: string }).redemptionId).map((m) => m.args); }
+  /** The pausing and unpausing `DoAction` requests sent so far, as reward title and outcome. */
+  pauses() { return this.sent.filter((m) => m.request === 'DoAction' && !(m.args as { redemptionId?: string }).redemptionId).map((m) => `${(m.args as { reward: string }).reward} ${(m.args as { outcome: string }).outcome}`); }
 }
 const last = () => FakeSocket.all.at(-1)!;
 
@@ -160,6 +162,59 @@ describe('Streamer.bot chat source', () => {
     expect(source.online()).toBe(true);
     vi.advanceTimersByTime(1000);
     expect(last().actions()).toMatchObject([{ redemptionId: 'red-1', outcome: 'refunded' }]);
+  });
+
+  /** Starts `reward`'s global cooldown, as a redemption or an extension press does. */
+  const coolDown = (reward: 'magnetron' | 'tesla') => { race.globalCooldowns[reward] = race.frame + GLOBAL_COOLDOWN * TICK_HZ; };
+
+  it('pauses a made reward through the settle action while its global cooldown runs (#253)', () => {
+    race.phase = 'racing';
+    void source.makeReward!('tesla', 250);
+    vi.advanceTimersByTime(1000);
+    expect(last().pauses(), 'unpaused on connect, in case a crash left it paused').toEqual(['Tesla unpaused']);
+    coolDown('tesla');
+    coolDown('magnetron'); // not made: nothing to pause
+    vi.advanceTimersByTime(1000);
+    expect(last().sent.at(-1)).toMatchObject({ request: 'DoAction', action: { name: 'Rhino Race settle' }, args: { reward: 'Tesla', outcome: 'paused' } });
+    race.frame += GLOBAL_COOLDOWN * TICK_HZ;
+    vi.advanceTimersByTime(1000);
+    expect(last().pauses()).toEqual(['Tesla unpaused', 'Tesla paused', 'Tesla unpaused']);
+  });
+
+  it('pauses only during a real race, as Twitch direct does: a race ending mid-cooldown unpauses it', () => {
+    void source.makeReward!('tesla', 250);
+    race.phase = 'racing';
+    race.trial = true;
+    coolDown('tesla');
+    vi.advanceTimersByTime(1000);
+    race.trial = false;
+    vi.advanceTimersByTime(1000);
+    race.phase = 'results';
+    vi.advanceTimersByTime(1000);
+    expect(last().pauses()).toEqual(['Tesla unpaused', 'Tesla paused', 'Tesla unpaused']);
+  });
+
+  it('pauses again after a reconnect, and unpauses on close and when the page goes away', () => {
+    let hide: (() => void) | undefined;
+    vi.stubGlobal('addEventListener', (type: string, listener: () => void) => { if (type === 'pagehide') hide = listener; });
+    vi.stubGlobal('removeEventListener', () => {});
+    source.close();
+    source = connectStreamerBot(race, { Socket: FakeSocket });
+    last().open();
+    redeem('Tesla'); // a redemption tells the game the reward was made
+    race.phase = 'racing';
+    coolDown('tesla');
+    vi.advanceTimersByTime(1000);
+    last().drop();
+    vi.advanceTimersByTime(1000);
+    last().open();
+    vi.advanceTimersByTime(1000);
+    expect(last().pauses()).toEqual(['Tesla paused']);
+    hide!();
+    // Back from the bfcache mid-cooldown: paused again. Then the source closes (another chat source): unpaused.
+    vi.advanceTimersByTime(1000);
+    source.close();
+    expect(last().pauses()).toEqual(['Tesla paused', 'Tesla unpaused', 'Tesla paused', 'Tesla unpaused']);
   });
 
   it('refunds a redemption still unsettled when the page reloads, once the new page connects', () => {
