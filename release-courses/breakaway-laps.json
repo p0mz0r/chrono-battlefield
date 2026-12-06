@@ -1,0 +1,93 @@
+{
+  "name": "Breakaway Laps",
+  "map": "Break.mmx",
+  "mapHash": "crc32:72291b6d",
+  "source": "install",
+  "author": "Westwood Studios",
+  "link": "",
+  "startGrid": [
+    [
+      80,
+      46
+    ],
+    [
+      80,
+      44
+    ],
+    [
+      78,
+      46
+    ],
+    [
+      82,
+      46
+    ],
+    [
+      80,
+      48
+    ],
+    [
+      78,
+      44
+    ],
+    [
+      82,
+      44
+    ],
+    [
+      78,
+      48
+    ],
+    [
+      82,
+      48
+    ],
+    [
+      80,
+      42
+    ]
+  ],
+  "waypoints": [
+    [
+      100,
+      36
+    ],
+    [
+      135,
+      51
+    ],
+    [
+      116,
+      64
+    ]
+  ],
+  "laps": [
+    {
+      "from": 0,
+      "to": 2,
+      "count": 2
+    }
+  ],
+  "finish": [
+    86,
+    31
+  ],
+  "bridges": [],
+  "type": "naval",
+  "obstacles": [
+    {
+      "kind": "island-long",
+      "at": [
+        110,
+        46
+      ]
+    },
+    {
+      "kind": "island-small",
+      "at": [
+        120,
+        52
+      ]
+    }
+  ]
+}

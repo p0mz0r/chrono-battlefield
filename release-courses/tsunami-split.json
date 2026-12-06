@@ -1,0 +1,100 @@
+{
+  "name": "Tsunami Split",
+  "map": "Tsunami.mmx",
+  "mapHash": "crc32:634a8bcd",
+  "source": "install",
+  "author": "Westwood Studios",
+  "link": "",
+  "startGrid": [
+    [
+      99,
+      17
+    ],
+    [
+      99,
+      15
+    ],
+    [
+      97,
+      17
+    ],
+    [
+      101,
+      17
+    ],
+    [
+      99,
+      19
+    ],
+    [
+      97,
+      15
+    ],
+    [
+      101,
+      15
+    ],
+    [
+      97,
+      19
+    ],
+    [
+      101,
+      19
+    ],
+    [
+      99,
+      13
+    ]
+  ],
+  "waypoints": [
+    [
+      99,
+      25
+    ],
+    [
+      99,
+      100
+    ],
+    [
+      105,
+      165
+    ]
+  ],
+  "laps": [],
+  "forks": [
+    {
+      "from": 0,
+      "to": 2,
+      "via": [
+        [
+          20,
+          95
+        ]
+      ],
+      "weight": 40
+    }
+  ],
+  "finish": [
+    100,
+    182
+  ],
+  "bridges": [],
+  "type": "naval",
+  "obstacles": [
+    {
+      "kind": "arizona",
+      "at": [
+        95,
+        93
+      ]
+    },
+    {
+      "kind": "island-small",
+      "at": [
+        98,
+        84
+      ]
+    }
+  ]
+}

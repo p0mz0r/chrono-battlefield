@@ -1,0 +1,63 @@
+{
+  "name": "Bay of Pigs Dash",
+  "map": "BayOPigs.mmx",
+  "mapHash": "crc32:103dfcaf",
+  "source": "install",
+  "author": "Westwood Studios",
+  "link": "",
+  "startGrid": [
+    [
+      136,
+      32
+    ],
+    [
+      136,
+      30
+    ],
+    [
+      134,
+      32
+    ],
+    [
+      138,
+      32
+    ],
+    [
+      136,
+      34
+    ],
+    [
+      134,
+      30
+    ],
+    [
+      138,
+      30
+    ],
+    [
+      134,
+      34
+    ],
+    [
+      138,
+      34
+    ],
+    [
+      136,
+      28
+    ]
+  ],
+  "waypoints": [
+    [
+      92,
+      52
+    ]
+  ],
+  "laps": [],
+  "finish": [
+    121,
+    144
+  ],
+  "bridges": [],
+  "type": "naval"
+}
