@@ -16,7 +16,7 @@ import { loadSounds, SHIP_CUES } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, SHIPYARD_SIZE, mapHash, type Course, type CourseFile, type CourseObstacle, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, SQUID_HOLD, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, SINK, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
-import { directorShot, placeShot, scrollStep, type Shot } from './race/camera.js';
+import { clampFrame, directorShot, placeShot, scrollStep, type Shot } from './race/camera.js';
 import { bridgeLabels, dropRipple, mountStreamView, readable, thrownAt, WAKE_FRAME, type CameraMode, type Ripple } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
 import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
@@ -487,7 +487,10 @@ async function main() {
     const target = focus ? toScreen(focus.x, focus.y, level(focus.x, focus.y)) : followed ? toScreen(followed.x / LEPTONS_PER_CELL, followed.y / LEPTONS_PER_CELL, tankLevel(followed.x / LEPTONS_PER_CELL, followed.y / LEPTONS_PER_CELL, followed.cell)) : { x: (minCourseX + maxCourseX) / 2, y: (minCourseY + maxCourseY) / 2 };
     world.scale.set(scale);
     world.position.set((app.screen.width + (cameraMode === 'overview' ? 360 : 0)) / 2 - target.x * scale, app.screen.height / 2 - target.y * scale);
-    if (manualFrame && cameraMode === 'overview') { world.scale.set(manualFrame.scale); world.position.set(manualFrame.x, manualFrame.y); }
+    if (manualFrame && cameraMode === 'overview') {
+      Object.assign(manualFrame, clampFrame(manualFrame, terrain.local, app.screen)); // written back, so scrolling back from the edge starts at once
+      world.scale.set(manualFrame.scale); world.position.set(manualFrame.x, manualFrame.y);
+    }
     }
     const a = Math.min(acc * TICK_HZ, 1);
     // A nuke's impact: a white flash and ~0.5 s of screen shake while the race runs on.

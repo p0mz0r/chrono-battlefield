@@ -6,7 +6,7 @@ release page show these sections.
 
 ## Unreleased
 
-- **Overview camera:** dragging now scrolls the way Red Alert 2 does: hold a mouse button and move away from where you pressed, and the view runs that way, faster the further you go. To drag the map with the cursor as before, tick grab drag under Overview camera in race setup.
+- **Overview camera:** dragging now scrolls the way Red Alert 2 does: hold a mouse button and move away from where you pressed, and the view runs that way, faster the further you go, and it stops at the map edge as the game does. To drag the map with the cursor as before, tick grab drag under Overview camera in race setup.
 
 ## 0.4.0
 

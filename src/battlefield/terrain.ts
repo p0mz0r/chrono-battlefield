@@ -21,6 +21,8 @@ export interface Terrain {
   /** Battlefield pixel (0, 0) in CNCMaps screen space: a cell's tile sits at ((x-y)*30 - originX, (x+y-z)*15 - originY). */
   originX: number;
   originY: number;
+  /** `[Map] LocalSize` in battlefield pixels: the part of the map RA2 lets the view show (the whole terrain without one). */
+  local: { x: number; y: number; width: number; height: number };
   /** Cells whose tile art couldn't be found. */
   missing: number;
 }
@@ -99,5 +101,11 @@ export function bakeTerrain(stock: Stock): Terrain {
   buffers.forEach((b, i) => {
     if (b) chunks.push({ x: (i % cols) * CHUNK, y: Math.floor(i / cols) * CHUNK, ...b });
   });
-  return { width, height, chunks, originX: minX, originY: minY, missing };
+  // A Size W wide puts its left edge at screen x (1 - W) * 30 and its top at (W + 1) * 15; LocalSize counts 60×30 px steps
+  // from there (checked against the tiles of Hills and two YR maps).
+  const size = stock.map.size, view = stock.map.localSize;
+  const local = size && view
+    ? { x: (1 - size.width) * 30 + view.x * 60 - minX, y: (size.width + 1) * 15 + view.y * 30 - minY, width: view.width * 60, height: view.height * 30 }
+    : { x: 0, y: 0, width, height };
+  return { width, height, chunks, originX: minX, originY: minY, local, missing };
 }
