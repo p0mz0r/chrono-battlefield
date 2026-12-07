@@ -16,7 +16,7 @@ import { loadSounds, SHIP_CUES } from './audio.js';
 import { facingAngle, FACING_COUNT, projectModelPoint, rampTilt, tiltOf } from './ra2/render/voxelRender.js';
 import { FACTORY_SIZE, loadCourse, SHIPYARD_SIZE, mapHash, type Course, type CourseFile, type CourseObstacle, type LinePoint } from './race/course.js';
 import { BIG_EVENTS, chat, SQUID_HOLD, commandList, createRace, DESOLATOR, droneSpot, KIROV, kirovDrops, kirovImpacts, latestEvent, MAGNETRON, NUKE_FALL, playingEvent, secondsLeft, SINK, standings, tickRace, ticksDue, TRIAL_SPEED, type Race, type Racer, type Turn } from './race/race.js';
-import { directorShot, placeShot, type Shot } from './race/camera.js';
+import { clampFrame, directorShot, placeShot, scrollStep, type Shot } from './race/camera.js';
 import { bridgeLabels, dropRipple, mountStreamView, readable, thrownAt, WAKE_FRAME, type CameraMode, type Ripple } from './race/view.js';
 import { mountOperator, readChoices } from './race/operator.js';
 import { importedCourses, importFolder, offeredCourses } from './race/courseFile.js';
@@ -487,7 +487,10 @@ async function main() {
     const target = focus ? toScreen(focus.x, focus.y, level(focus.x, focus.y)) : followed ? toScreen(followed.x / LEPTONS_PER_CELL, followed.y / LEPTONS_PER_CELL, tankLevel(followed.x / LEPTONS_PER_CELL, followed.y / LEPTONS_PER_CELL, followed.cell)) : { x: (minCourseX + maxCourseX) / 2, y: (minCourseY + maxCourseY) / 2 };
     world.scale.set(scale);
     world.position.set((app.screen.width + (cameraMode === 'overview' ? 360 : 0)) / 2 - target.x * scale, app.screen.height / 2 - target.y * scale);
-    if (manualFrame && cameraMode === 'overview') { world.scale.set(manualFrame.scale); world.position.set(manualFrame.x, manualFrame.y); }
+    if (manualFrame && cameraMode === 'overview') {
+      Object.assign(manualFrame, clampFrame(manualFrame, terrain.local, app.screen)); // written back, so scrolling back from the edge starts at once
+      world.scale.set(manualFrame.scale); world.position.set(manualFrame.x, manualFrame.y);
+    }
     }
     const a = Math.min(acc * TICK_HZ, 1);
     // A nuke's impact: a white flash and ~0.5 s of screen shake while the race runs on.
@@ -810,18 +813,28 @@ async function main() {
     on: () => !!editorFrame,
   });
   else {
-    lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
+    let drag: { x: number; y: number; press: { x: number; y: number }; grab: boolean } | undefined;
+    lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; drag = undefined; }, sounds,
       (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed, offered));
-    // Overview's manual frame: drag pans, the wheel zooms toward the cursor.
+    // Overview's manual frame: drag scrolls the RA2 way (or grabs the map, set in race setup, #309), the wheel zooms toward the cursor.
     const manual = () => (manualFrame ??= { scale: world.scale.x, x: world.position.x, y: world.position.y });
-    let drag: { x: number; y: number } | undefined;
-    app.canvas.addEventListener('pointerdown', (e) => { if (cameraMode === 'overview') drag = { x: e.clientX, y: e.clientY }; });
-    addEventListener('pointerup', () => { drag = undefined; });
+    app.canvas.addEventListener('pointerdown', (e) => {
+      if (cameraMode === 'overview') drag = { x: e.clientX, y: e.clientY, press: { x: e.clientX, y: e.clientY }, grab: readChoices().drag === 'grab' };
+    });
+    app.canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // right-drag, as in RA2
+    // A lost release (alt-tab with the button held) must not leave the view scrolling on its own.
+    for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { drag = undefined; });
     addEventListener('pointermove', (e) => {
+      if (drag && !e.buttons) drag = undefined;
       if (!drag || cameraMode !== 'overview') return;
-      const f = manual();
-      f.x += e.clientX - drag.x; f.y += e.clientY - drag.y;
-      drag = { x: e.clientX, y: e.clientY };
+      if (drag.grab) { const f = manual(); f.x += e.clientX - drag.x; f.y += e.clientY - drag.y; }
+      drag.x = e.clientX; drag.y = e.clientY;
+    });
+    app.ticker.add(() => {
+      if (!drag || drag.grab || cameraMode !== 'overview') return;
+      const step = scrollStep(drag.press, drag, app.ticker.deltaMS / 1000);
+      if (!step.x && !step.y) return; // a click alone keeps the automatic framing
+      const f = manual(); f.x += step.x; f.y += step.y;
     });
     app.canvas.addEventListener('wheel', (e) => {
       if (cameraMode !== 'overview') return;

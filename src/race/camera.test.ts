@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_HZ, type CellGrid } from '../movement/index.js';
-import { currentLap, directorShot, lapOf, placeShot, type Shot } from './camera.js';
+import { clampFrame, currentLap, directorShot, lapOf, placeShot, scrollStep, type Shot } from './camera.js';
 import { loadCourse, mapHash, type CourseFile } from './course.js';
 import { chat, createRace, openJoinWindow, paid, standings, tickRace, type Race } from './race.js';
 
@@ -32,6 +32,24 @@ function runToResults(r: Race, each: () => void) {
   for (let i = 0; i < 400 * TICK_HZ && r.phase !== 'results'; i++) { tickRace(r); each(); }
   expect(r.phase).toBe('results');
 }
+
+describe('overview RA2 drag scroll (#309)', () => {
+  it('runs the view toward the cursor, faster the further it is from the press point', () => {
+    // Held 50 px right and 20 px up of the press for half a second: the map slides left and down, 4 px/s per px.
+    expect(scrollStep({ x: 100, y: 100 }, { x: 150, y: 80 }, 0.5)).toEqual({ x: -100, y: 40 });
+    expect(scrollStep({ x: 100, y: 100 }, { x: 200, y: 100 }, 0.5)).toEqual({ x: -200, y: 0 });
+    expect(scrollStep({ x: 100, y: 100 }, { x: 100, y: 100 }, 0.5)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('stops at the map edge, and centres a map smaller than the screen', () => {
+    const local = { x: 100, y: 50, width: 1000, height: 500 }, screen = { width: 800, height: 400 };
+    expect(clampFrame({ scale: 1, x: 0, y: -100 }, local, screen)).toEqual({ scale: 1, x: -100, y: -100 }); // past the left edge
+    expect(clampFrame({ scale: 1, x: -500, y: 0 }, local, screen)).toEqual({ scale: 1, x: -300, y: -50 }); // past the right and top
+    expect(clampFrame({ scale: 1, x: -200, y: -900 }, local, screen)).toEqual({ scale: 1, x: -200, y: -150 }); // past the bottom
+    // Half size the map is 500 × 250: centred on the 800 × 400 screen.
+    expect(clampFrame({ scale: 0.5, x: 0, y: 0 }, local, screen)).toEqual({ scale: 0.5, x: 100, y: 50 });
+  });
+});
 
 describe('director camera', () => {
   it('opens on the leader, holds each shot 7 s, alternating with the closest fight for a place', () => {

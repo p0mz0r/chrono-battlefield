@@ -24,6 +24,28 @@ export function lapOf(laps: CourseFile['laps'], next: number): { lap: number; co
   return result;
 }
 
+/**
+ * RA2's drag scroll: held `cursor` away from where the button went down at `press`, the view runs that way, 4 px/s
+ * for each px between them. Returns the shift for the overview's frame position over `seconds` (#309).
+ */
+export function scrollStep(press: { x: number; y: number }, cursor: { x: number; y: number }, seconds: number): { x: number; y: number } {
+  // ponytail: 4 px/s per px and no speed cap are a feel guess, not measured in RA2; tune if it feels off beside the game.
+  const rate = 4 * seconds;
+  return { x: (press.x - cursor.x) * rate || 0, y: (press.y - cursor.y) * rate || 0 }; // || 0: no -0 when still
+}
+
+/**
+ * Keeps a frame (world scale and position) on the map's `local` rect, as RA2 stops its view at the map edge:
+ * no void past it. A map smaller than the screen at that scale sits centred.
+ */
+export function clampFrame(frame: { scale: number; x: number; y: number }, local: { x: number; y: number; width: number; height: number }, screen: { width: number; height: number }): { scale: number; x: number; y: number } {
+  const axis = (at: number, start: number, length: number, view: number) => {
+    const max = -start * frame.scale, min = view - (start + length) * frame.scale;
+    return min > max ? (min + max) / 2 : Math.min(Math.max(at, min), max);
+  };
+  return { scale: frame.scale, x: axis(frame.x, local.x, local.width, screen.width), y: axis(frame.y, local.y, local.height, screen.height) };
+}
+
 /** What the director camera is on: the tank, why (the lower third's caption) and when it cut there. */
 export interface Shot {
   racer: Racer;

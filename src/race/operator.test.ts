@@ -17,3 +17,13 @@ it('reads chaos choices back, defaulting to all on, switching on options added s
   expect(readChoices()).toMatchObject({ chaos: ['hype', 'chronosphere', 'warFactory'] });
 });
 
+it('pans the overview the RA2 way unless grab was saved (#309)', () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  expect(readChoices()).toMatchObject({ drag: 'scroll' });
+  storage.set('rhino-race-setup', JSON.stringify({ drag: 'grab' }));
+  expect(readChoices()).toMatchObject({ drag: 'grab' });
+  storage.set('rhino-race-setup', JSON.stringify({ drag: 'bogus' }));
+  expect(readChoices()).toMatchObject({ drag: 'scroll' });
+});
