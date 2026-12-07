@@ -24,6 +24,15 @@ export function lapOf(laps: CourseFile['laps'], next: number): { lap: number; co
   return result;
 }
 
+/**
+ * RA2's drag scroll: held `cursor` away from where the button went down at `press`, the view runs that way, 4 px/s
+ * for each px between them. Returns the shift for the overview's frame position over `seconds` (#309).
+ */
+export function scrollStep(press: { x: number; y: number }, cursor: { x: number; y: number }, seconds: number): { x: number; y: number } {
+  const rate = 4 * seconds;
+  return { x: (press.x - cursor.x) * rate || 0, y: (press.y - cursor.y) * rate || 0 };
+}
+
 /** What the director camera is on: the tank, why (the lower third's caption) and when it cut there. */
 export interface Shot {
   racer: Racer;

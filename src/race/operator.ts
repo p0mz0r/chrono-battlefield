@@ -21,6 +21,8 @@ export interface OperatorChoices {
   /** Every chaos option when `chaos` was saved: one added since starts switched on (#209). */
   chaosKnown: string[];
   camera: CameraMode;
+  /** Overview drag: `scroll` the RA2 way (the view runs toward the cursor), or `grab` (the map follows it) (#309). */
+  drag: 'scroll' | 'grab';
 }
 
 export function readChoices(): OperatorChoices {
@@ -36,6 +38,7 @@ export function readChoices(): OperatorChoices {
     chaos: Array.isArray(saved.chaos) ? CHAOS.filter((c) => saved.chaos!.includes(c) || !known.includes(c)) : [...CHAOS],
     chaosKnown: [...CHAOS],
     camera: saved.camera === 'director' ? 'director' : 'overview',
+    drag: saved.drag === 'grab' ? 'grab' : 'scroll',
   };
 }
 
@@ -73,6 +76,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     <section><h2>Timers</h2><div class="timers"><label>Join window <input name="join" type="number" min="1" step="1"> s</label><label>Finish timer <input name="finish" type="number" min="1" step="1"> s</label></div></section>
     <section><h2>Audience interactions <b class="count"></b></h2><fieldset name="verbs" class="tiles" aria-label="Audience interactions"></fieldset></section>
     <section><h2>Chaos <b class="count"></b></h2><fieldset name="chaos" class="tiles" aria-label="Chaos"></fieldset></section>
+    <section><h2>Overview camera</h2><div class="tiles"><label class="tile"><input type="checkbox" name="grab"><span>grab drag<small>The map follows the cursor. Off: it scrolls as in Red Alert 2.</small></span></label></div></section>
     </div><footer><span class="keys"><kbd>Enter</kbd> again starts now <kbd>S</kbd> race setup <kbd>P</kbd> pause <kbd>E E</kbd> end <kbd>C</kbd> camera <kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> cut to place <kbd>M</kbd> mute <kbd>−</kbd> <kbd>+</kbd> volume <kbd>,</kbd> <kbd>.</kbd> trial speed <kbd>F2</kbd> setup</span>
     <button type="button" name="import">Import courses…</button><button type="button" class="primary" name="start">Start race <kbd>Enter</kbd></button></footer></div></div>
     <div class="panel setup courses" hidden><div class="inner"><header><img class="mark" src="${mark}" alt=""><h1>Courses</h1></header><div class="scroll race-form">
@@ -154,6 +158,8 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
   };
   const join = root.querySelector<HTMLInputElement>('[name=join]')!, finish = root.querySelector<HTMLInputElement>('[name=finish]')!;
   join.value = String(choices.joinSeconds); finish.value = String(choices.finishSeconds);
+  const grab = root.querySelector<HTMLInputElement>('[name=grab]')!;
+  grab.checked = choices.drag === 'grab';
   const verbs = root.querySelector<HTMLFieldSetElement>('[name=verbs]')!, chaos = root.querySelector<HTMLFieldSetElement>('[name=chaos]')!;
   const toggles = (into: HTMLFieldSetElement, names: readonly string[], on: string[], text: (name: string) => string) => {
     for (const name of names) {
@@ -193,6 +199,7 @@ export function mountOperator(race: Race, courses: Record<string, CourseFile>, i
     choices.finishSeconds = Number(finish.value);
     choices.enabled = checked(verbs);
     choices.chaos = checked(chaos);
+    choices.drag = grab.checked ? 'grab' : 'scroll';
     count();
     if (valid()) save();
   };
