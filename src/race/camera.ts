@@ -29,8 +29,9 @@ export function lapOf(laps: CourseFile['laps'], next: number): { lap: number; co
  * for each px between them. Returns the shift for the overview's frame position over `seconds` (#309).
  */
 export function scrollStep(press: { x: number; y: number }, cursor: { x: number; y: number }, seconds: number): { x: number; y: number } {
+  // ponytail: 4 px/s per px and no speed cap are a feel guess, not measured in RA2; tune if it feels off beside the game.
   const rate = 4 * seconds;
-  return { x: (press.x - cursor.x) * rate || 0, y: (press.y - cursor.y) * rate || 0 };
+  return { x: (press.x - cursor.x) * rate || 0, y: (press.y - cursor.y) * rate || 0 }; // || 0: no -0 when still
 }
 
 /** What the director camera is on: the tank, why (the lower third's caption) and when it cut there. */

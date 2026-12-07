@@ -810,17 +810,19 @@ async function main() {
     on: () => !!editorFrame,
   });
   else {
-    lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; }, sounds,
+    let drag: { x: number; y: number; press: { x: number; y: number }; grab: boolean } | undefined;
+    lendToSetup(mountOperator(race, courses, imported, report, Object.entries(courses).find(([, candidate]) => candidate === file)?.[0] ?? '', (mode) => { cameraMode = mode; manualFrame = undefined; drag = undefined; }, sounds,
       (place) => { if (cameraMode === 'director' && race.phase === 'racing') shot = placeShot(race, place) ?? shot; }, speed, offered));
     // Overview's manual frame: drag scrolls the RA2 way (or grabs the map, set in race setup, #309), the wheel zooms toward the cursor.
     const manual = () => (manualFrame ??= { scale: world.scale.x, x: world.position.x, y: world.position.y });
-    let drag: { x: number; y: number; press: { x: number; y: number }; grab: boolean } | undefined;
     app.canvas.addEventListener('pointerdown', (e) => {
       if (cameraMode === 'overview') drag = { x: e.clientX, y: e.clientY, press: { x: e.clientX, y: e.clientY }, grab: readChoices().drag === 'grab' };
     });
     app.canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // right-drag, as in RA2
-    addEventListener('pointerup', () => { drag = undefined; });
+    // A lost release (alt-tab with the button held) must not leave the view scrolling on its own.
+    for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { drag = undefined; });
     addEventListener('pointermove', (e) => {
+      if (drag && !e.buttons) drag = undefined;
       if (!drag || cameraMode !== 'overview') return;
       if (drag.grab) { const f = manual(); f.x += e.clientX - drag.x; f.y += e.clientY - drag.y; }
       drag.x = e.clientX; drag.y = e.clientY;
