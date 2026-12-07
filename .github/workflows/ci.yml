@@ -8,8 +8,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -20,10 +20,11 @@ jobs:
   launcher:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: launcher/go.mod
+          cache-dependency-path: launcher/go.mod
       - run: test -z "$(gofmt -l .)" && go vet . && go test -timeout 60s .
         shell: bash
         working-directory: launcher
